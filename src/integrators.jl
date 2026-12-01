@@ -475,9 +475,7 @@ function evaluate!(ig::QuasiStaticIntegrator, p)
         FEC.assemble_vector!(asm, FEC.residual, U, p)
         FEC.assemble_vector_neumann_bc!(asm, U, p)
         FEC.assemble_vector_source!(asm, U, p)
-        # for point sources
         FEC.update_field_bcs!(asm.residual_storage, p.point_source_bcs)
-
     catch e
         e isa _MATH_ERRORS || rethrow()
         _carina_logf(4, :solve, "evaluate!: caught %s during assembly", typeof(e))

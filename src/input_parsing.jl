@@ -988,7 +988,6 @@ function _recovery_vertex_structure(asm_cpu, p_cpu)
     bases   = [_vertex_basis(ref_fe) for ref_fe in fspace.ref_fes]
     is_vertex = falses(n_nodes)
     for (b, ref_fe) in enumerate(fspace.ref_fes)
-        # nelem = conns.nelems[b]; coffset = conns.offsets[b]; nv = bases[b].nv
         nelem = FEC.num_elements(conns, b)
         coffset = FEC.block_offset(conns, b)
         nv = bases[b].nv
@@ -1737,9 +1736,8 @@ function _parse_neumann_bcs(dict)
 
         elseif haskey(entry, "node set")
             var_sym = _component_to_string(entry["component"])
-            comp_idx = _component_index(var_sym)
-            scalar = _make_function(entry["function"])
-            nset = entry["node set"]
+            scalar  = _make_function(entry["function"])
+            nset    = entry["node set"]
             push!(point_loads, FEC.PointSourceBC(var_sym, scalar; nodeset_name = nset))
         else
             error("Neumann BC entry $i must specify side_set or node_set.")

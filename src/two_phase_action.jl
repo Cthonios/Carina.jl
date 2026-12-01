@@ -61,8 +61,6 @@ function _build_inverse_adjacency(asm_cpu)
 
     blocks = _InverseAdjacency{Vector{Int32}}[]
     for (b, ref_fe) in enumerate(values(fspace.ref_fes))
-        # nelems  = conns_all.nelems[b]
-        # coffset = conns_all.offsets[b]
         nelems  = FEC.num_elements(conns_all, b)
         coffset = FEC.block_offset(conns_all, b)
         nnpe    = RFE.num_cell_dofs(ref_fe)

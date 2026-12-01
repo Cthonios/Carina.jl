@@ -342,7 +342,7 @@ function _compressible_lame_entries(p_cpu)
     pf = p_cpu.properties
     entries = Tuple{Int, Float64}[]
     for (b, (iλ, iμ)) in enumerate(_compressible_lame_indices(p_cpu))
-        ne = pf.isblockconstant[b] == FEC.PROPS_CONST ? 1 : pf.nelems[b]
+        ne = pf.isblockconstant[b] == FEC.PROPS_CONST ? 1 : FEC.num_elements(pf, b)
         for e in 1:ne
             pv = FEC.properties(pf, e, b)
             push!(entries, (pv.start + iλ - 1, pv[iμ] / 3))
