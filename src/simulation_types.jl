@@ -1,3 +1,9 @@
+# Carina: Copyright 2026 National Technology & Engineering Solutions of
+# Sandia, LLC (NTESS). Under the terms of Contract DE-NA0003525 with NTESS,
+# the U.S. Government retains certain rights in this software. This software
+# is released under the BSD license detailed in the file LICENSE.md in the
+# top-level Carina.jl directory.
+
 # Simulation container types for YAML-driven single-domain simulations.
 
 import FiniteElementContainers as FEC
@@ -81,16 +87,6 @@ struct ConsistentRecovery <: AbstractRecoveryData
     M_factor::Any   # Cholesky factorization of the vertex P1 mass matrix (n_v × n_v)
     vidx::Vector{Int}
     interp::SparseArrays.SparseMatrixCSC{Float64, Int}
-end
-
-# ---------------------------------------------------------------------------
-# Point loads (Neumann BCs on node sets — applied as direct forces)
-# ---------------------------------------------------------------------------
-
-struct PointLoad
-    unk_idx ::Int           # index into the unknown DOF vector (0 = constrained, skip)
-    node    ::Int           # node index (for coordinate lookup)
-    func    ::FEC.Expressions.ScalarExpressionFunction{Float64}  # (coords, t) → scalar force value
 end
 
 # ---------------------------------------------------------------------------

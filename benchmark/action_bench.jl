@@ -86,7 +86,7 @@ nblocks = length(fspace.ref_fes)
 # keeps its block metadata on the host across `adapt`, whereas `StateVariableField`
 # moves `nelems`/`nepes`/`offsets` to the device -- so `block_view(p.state_old, b)`
 # scalar-indexes GPU arrays here and throws.
-nelems  = sum(fspace.elem_conns.nelems[b] for b in 1:nblocks)
+nelems  = sum(FEC.num_elements(fspace.elem_conns, b) for b in 1:nblocks)
 backend = KA.get_backend(asm.stiffness_action_storage.data)
 
 v = similar(U)

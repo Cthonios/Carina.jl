@@ -152,7 +152,7 @@ are stable and five decay. Under a plastic tangent that removes the shear
 stiffness along the flow direction, the coercivity constant cannot separate
 pairs, and what separates them is the dilatation carried by their softest
 modes: $0.20$ to $0.27$ without decay under refinement for elements with a
-constant pressure, CT10 of Albany-LCM \cite{Foulk.etal:2021} with its
+constant pressure, the composite tetrahedron CT10 of Albany-LCM \cite{Foulk.etal:2021} with its
 volume-averaged $J$ among them, against a decay as the square of the mesh
 size $h$ for the Crouzeix--Raviart pair, which in a confined plastic zone has
 no spurious mode among its twenty softest where the constant-pressure
@@ -170,13 +170,20 @@ five is the smallest that leaves the element its six rigid-body modes, the
 row-sum lumped mass of the nodal basis is positive, and the explicit stable
 step is $3.3$ times smaller than that of the linear tetrahedron. On the
 Taylor bar impact in explicit dynamics, with plastic strains above $3$,
-TET15-P1 gives the final radius within $0.05\%$ of the converged value on
+TET15-P1 gives the final radius within $0.06\%$ of the converged value on
 $25\,029$ elements, where CT10 needs $1.5$ million
 elements for $0.09\%$, at $1/67$ of its core-seconds on the same machine;
-per element and time step on one core it takes $1.40$ times as long. The
-smoothness of the equivalent plastic strain, the accumulated norm of the
-plastic strain increments, in problems with localized plastic flow is not
-measured here.
+per element and time step on one core it takes $1.40$ times as long. On the
+indentation of a cylinder by a flat punch at $\kappa/\mu = 10^4$, a plastic
+zone confined by elastic material, on four levels of refinement, two
+independent implementations of the element agree in force within
+$0.035\%$; its element-to-element pressure jumps are the smallest of the
+elements compared and decay under refinement, and the quadratic tetrahedron
+without projection locks and carries a pressure mode that grows under
+refinement. CT10 shows no element-to-element pressure mode that persists:
+its jumps decay faster than first order on the finest level. The soft modes
+of the linearized analysis vary within an element and are not resolved by
+that measurement.
 \end{abstract}
 
 \keywords{tetrahedral finite element, mixed formulation, Hu--Washizu functional, inf-sup condition, volumetric locking, finite-deformation plasticity}
@@ -205,7 +212,7 @@ linear tetrahedra with one element-constant pressure
 discretization whose displacement space contains too few discrete isochoric
 fields --- with that pressure. \textcite{Foulk.etal:2021} report that this
 choice --- and it is the choice, not the element --- produces a deleterious
-soft mode ``common to both the quadratic and CT10 elementsl element with
+soft mode ``common to both the quadratic and composite tetrahedral element with
 constant pressure formulations,'' remedied there by a convex energy penalty.
 The mechanism is a coercivity failure on the discretely isochoric subspace: an
 element-constant multiplier does not resist displacement patterns whose volume
@@ -460,11 +467,15 @@ alone suffices.
 \section{Continuum formulation}
 \label{sec:continuum}
 
-This section states the kinematics, the stored energy, the three-field
-functional, its reduction to a displacement functional, the requirements it
-places on the material, and the stress it produces.
+This section develops the formulation for a material given only through its
+stored energy, its stress and its tangent, and then specializes it twice:
+to a material whose stored energy splits exactly into a volumetric and an
+isochoric part, and, within those, to a material whose volumetric energy is
+quadratic in the volumetric strain. Each specialization adds a property of
+the material and removes work from the element; the general form contains
+both.
 
-\subsection{Kinematics and the volumetric--isochoric split}
+\subsection{Kinematics and the volumetric strain}
 \label{sec:kinematics}
 
 A body $\Omega \subset \Reals^3$ undergoes a motion $\bx = \disp(\bX, t)$ with
@@ -491,8 +502,8 @@ The mixed field is a scalar function of $J$ alone. Let
 \end{equation}
 be a strictly increasing volumetric strain measure, normalized to vanish with
 unit slope in the undeformed state. The normalization has two consequences. It
-makes $\kappa$ in \eqref{eq:energy} the physical bulk modulus for every
-admissible $\theta$, so that two instances of the formulation are calibrated to
+makes the bulk modulus $\kappa$ of a quadratic volumetric energy in $\theta$
+(\cref{sec:energy}) the physical bulk modulus for every admissible $\theta$, so that two instances of the formulation are calibrated to
 the same material rather than to two different ones. And since
 $\partial J/\partial\F = J\F^{-\mathsf T}$,
 \begin{equation}
@@ -502,342 +513,159 @@ $\partial J/\partial\F = J\F^{-\mathsf T}$,
 so \eqref{eq:thetadef} also forces $\partial\theta/\partial\F = \Id$ at
 $\F = \Id$ for every admissible $\theta$ (\cref{sec:fe-spaces}).
 
-Two choices are used below and are developed in \cref{sec:instances}: the
-logarithmic measure $\theta = \log J$, and $\theta = J - 1$. Both satisfy
-\eqref{eq:thetadef}, and by \cref{rem:thetachoice} they nevertheless give
-different elements.
+Two choices are discussed below: the logarithmic measure $\theta = \log J$,
+the volumetric part of the logarithmic strain, and $\theta = J - 1$. Both
+satisfy \eqref{eq:thetadef}, and by \cref{rem:thetachoice} they
+nevertheless give different elements. The element implemented projects
+$\theta = \log J$.
 
-\subsection{Stored energy}
-\label{sec:energy}
+\begin{remark}[The volumetric variable is a modeling choice]
+\label{rem:thetachoice}
+Projecting $\log J$ and projecting $J - 1$ do not give the same element.
+Measured on one tetrahedron under a displacement quadratic in $\bX$, with the
+element mean as the projection and a Hencky material so that both variants use
+the same exact $W\supvol$, the element energies differ by
+$9.4\times10^{-4}$ at $0.5\%$ nominal strain,
+$1.0\times10^{-2}$ at $5\%$,
+$5.6\times10^{-2}$ at $20\%$ and
+$2.7\times10^{-1}$ at $50\%$
+(\code{prototype/materials.jl}). The difference is $O(\text{strain})$ and
+vanishes with it, so both are consistent discretizations of the same continuum
+problem; they are different elements, and they differ by $5.6\%$ to $27\%$ at
+$20\%$ to $50\%$ strain, the finite-deformation regime of
+\cref{sec:problem}. Which variable is projected is therefore a modeling
+decision.
+\end{remark}
 
-The formulation is developed for a stored energy that splits exactly along
-\eqref{eq:isosplit}, with a volumetric part quadratic in $\theta$:
-\begin{equation}
-  \label{eq:energy}
-  W(\F) = W\supvol(\theta) + W\supiso(\bar{\F}),
-  \qquad
-  W\supvol(\theta) = \tfrac{\kappa}{2}\theta^2 .
-\end{equation}
-\cref{sec:matreq} states what each half of \eqref{eq:energy} requires of the
-material.
 
-Given \eqref{eq:energy}, the volumetric constitutive relation is linear,
-\begin{equation}
-  \label{eq:constitutive}
-  p = \partial W\supvol/\partial\theta = \kappa\theta ,
-\end{equation}
-and it is this linearity --- not the choice of $\theta$, and not the
-logarithmic measure specifically --- that makes the discrete pressure equal
-$\kappa\bar\theta$ pointwise in \cref{sec:local}. The elimination itself rests
-on less, as \cref{sec:matreq} shows.
-
-The isochoric response is the $W\supiso$ the material supplies. It is
-evaluated at the pointwise $\bar{\F}$ and is never projected, which is the
-property \cref{sec:plasticity} requires. Plasticity acts entirely inside
-$W\supiso$, through an isochoric internal variable evolved by a return map;
-neither \eqref{eq:energy} nor \eqref{eq:constitutive} changes when it does.
-
-\subsection{Three-field functional}
+\subsection{Three-field functional for a general material}
 \label{sec:hw}
 
-Only the volumetric response is treated mixedly. Introduce an independent
-volumetric strain $\bar\theta$ and constrain it to $\theta(\disp)$ through a
-multiplier $\bar p$, which at stationarity is the pressure:
+The material is given as every finite-element code obtains it from a
+material model: the stored energy $W(\F)$, the first Piola--Kirchhoff
+stress $\P(\F) = \partial W/\partial\F$ and the tangent $\mathbb{A}(\F) =
+\partial^2 W/\partial\F\partial\F$, with the internal variables the model
+carries and updates. Only the volumetric response is treated mixedly.
+Introduce an independent volumetric strain $\bar\theta$ and a deformation
+gradient whose isochoric part is the pointwise one and whose volume is that
+of $\bar\theta$,
+\begin{equation}
+  \label{eq:Ftilde-field}
+  \tilde J := \theta^{-1}(\bar\theta),
+  \qquad
+  \tilde{\F} := (\tilde J / J)^{1/3}\,\F,
+  \qquad
+  \det\tilde{\F} = \tilde J,
+  \qquad
+  \tilde J^{-1/3}\tilde{\F} = \bar{\F},
+\end{equation}
+with $\theta^{-1}$ the inverse of the strictly increasing $\theta(J)$, and
+constrain $\bar\theta$ to $\theta(J)$ through a multiplier $\bar p$:
 \begin{equation}
   \label{eq:hw}
-  \begin{split}
-    \Pi[\disp, \bar\theta, \bar p] & :=
-    \int_\Omega W\supvol(\bar\theta) \diff V
-    + \int_\Omega W\supiso\!\left(\bar{\F}(\disp)\right) \diff V
+  \Pi[\disp, \bar\theta, \bar p] :=
+    \int_\Omega W\big(\tilde{\F}(\disp, \bar\theta)\big) \diff V
     + \int_\Omega \bar p \left(\theta(\disp) - \bar\theta\right) \diff V
-    \\
-    & \quad
     - \int_\Omega \rho_0\, ~b \cdot \disp \diff V
     - \int_{\partial_T\Omega} \bT \cdot \disp \diff S ,
-  \end{split}
 \end{equation}
 with $\rho_0$ the reference density, $~b$ the body force per unit mass, and
 $\bT$ the traction prescribed on the part $\partial_T\Omega$ of the boundary.
-The isochoric energy is evaluated at the pointwise $\bar{\F}(\disp)$
---- for the Hencky instance of \cref{sec:instances}, at $\edev(\disp)$ ---
-and carries no auxiliary field; \cref{rem:whynodev} gives the reason.
+The material is evaluated at the pointwise shape change $\bar{\F}(\disp)$ and
+at the volume change of $\bar\theta$; no other quantity carries an
+auxiliary field, and \cref{rem:whynodev} gives the reason. At
+stationarity $\bar p$ is the pressure: with $\tilde{\P} := \P(\tilde{\F})$
+and the mean Cauchy stress at $\tilde{\F}$,
+\begin{equation}
+  \label{eq:ptilde}
+  \tilde p := \frac{1}{3\tilde J}\, \tilde{\P} : \tilde{\F} = \tfrac13 \trace \tilde{~\sigma} ,
+\end{equation}
+positive in expansion, the derivative of the energy density with respect to
+$\bar\theta$ is $\partial W(\tilde{\F})/\partial\bar\theta = \tilde{\P} :
+\partial\tilde{\F}/\partial\bar\theta = \tilde p/\theta'(\tilde J)$, which
+stationarity in $\bar\theta$ equates to $\bar p$.
 
-\subsection{Reduction to the mean-dilatation formulation}
+\subsection{Reduction to a functional of the motion}
 \label{sec:meandilatation}
 
-With $\bar\theta$ and $\bar p$ in one discrete space, \eqref{eq:hw} reduces to
-the mean-dilatation formulation of \textcite{SimoTaylorPister:1985}; this section
-gives the reduction.
-
 Put $\bar\theta$ and $\bar p$ in the same discrete space $Q_h$, as
-\cref{sec:fe-spaces} requires. Stationarity in $\bar\theta$
-then gives $\bar p = \kappa\bar\theta$ exactly rather than after a
-projection, and stationarity in $\bar p$ gives $\bar\theta = \mathcal{P}_h\,\theta$,
-the $L^2$ projection of $\theta$ onto $Q_h$. The constraint term of
-\eqref{eq:hw} then vanishes identically:
+\cref{sec:fe-spaces} requires. Stationarity in $\bar p$ gives $\bar\theta
+= \mathcal{P}_h\,\theta$, the $L^2$ projection of $\theta$ onto $Q_h$, and
+stationarity in $\bar\theta$ gives
+\begin{equation}
+  \label{eq:pbar-general}
+  \bar p = \mathcal{P}_h\!\left( \frac{\tilde p}{\theta'(\tilde J)} \right) ,
+\end{equation}
+the projection of a quantity the material returns at the already computed
+$\bar\theta$. The constraint term of \eqref{eq:hw} then vanishes
+identically,
 \begin{equation}
   \label{eq:constraint-vanishes}
   \int_\Omega \bar p \left(\theta - \bar\theta\right) \diff V
-  = \kappa \int_\Omega \bar\theta \left(\theta - \mathcal{P}_h \theta\right) \diff V = 0,
+  = \int_\Omega \bar p \left(\theta - \mathcal{P}_h \theta\right) \diff V = 0,
 \end{equation}
-because $\kappa\bar\theta \in Q_h$ while $(\theta - \mathcal{P}_h\theta) \perp Q_h$ by
-the definition of the projection. What is left is a functional in the motion
-alone,
+because $\bar p \in Q_h$ while $(\theta - \mathcal{P}_h\theta) \perp Q_h$ by
+the definition of the projection. What is left is a functional in the
+motion alone,
 \begin{equation}
-  \label{eq:collapsed}
-  \Pi[\disp] = \int_\Omega W\supiso\!\left(\bar{\F}(\disp)\right) \diff V
-             + \int_\Omega \tfrac{\kappa}{2}\left(\mathcal{P}_h \theta\right)^2 \diff V,
-\end{equation}
-whose stationarity conditions are exactly the three-field equations of
-\cref{sec:variations}.
-
-Equation~\eqref{eq:collapsed} is the mean-dilatation formulation of
-\textcite{SimoTaylorPister:1985}, in which the volumetric strain is replaced by
-its projection onto an element-wise space, and the mechanism of the $\bar B$
-family (projected strain--displacement operator) and the $\bar F$ family
-(projected deformation gradient) of elements; \textcite[\S8.12]{BoffiBrezziFortin:2013}
-set out the relation between reduced integration, projected pressure, and the
-mixed method it is equivalent to. The reduction is exact by
-\eqref{eq:constraint-vanishes}, and no property of $\theta$ or of
-$W\supvol$ enters it: the exactness is a property of the discretization, that
-the two auxiliary fields share one space. What the material must supply is
-stated in \cref{sec:matreq}, and the quantity the formulation leaves open is
-$Q_h$, which \cref{sec:fe-spaces} selects and \cref{sec:results} measures.
-
-\subsection{Requirements on the material}
-\label{sec:matreq}
-
-This section states what each half of \eqref{eq:energy} requires of the
-material, together with a third condition that is not a requirement of this
-section, and reports which materials meet them. The two conditions are
-those of the form of the element implemented, in which the material is
-called once per quadrature point and the pressure equals $\kappa\bar\theta$
-at every point; \cref{sec:general} gives the form of the element for a
-material that satisfies neither, at the price of one projection and one
-pass more.
-
-\paragraph{An exact volumetric--isochoric split.} This condition is
-the one that lets the element call the material at the pointwise
-deformation. The
-element evaluates $W$ at the pointwise deformation, subtracts the pointwise
-volumetric energy and adds it back at the projected strain, so the subtraction
-must leave no volumetric remainder:
-\begin{equation}
-  \label{eq:matsplit}
-  W(\F) = W\supvol(J) + W\supiso(\bar{\F}),
+  \label{eq:Pi-general}
+  \Pi[\disp] = \int_\Omega W\big(\tilde{\F}(\disp)\big) \diff V - \Pi_{\mathrm{ext}} ,
   \qquad
-  \bar{\F} := J^{-1/3}\F,
-  \qquad
-  \det\bar{\F} = 1 .
+  \tilde J = \theta^{-1}\!\big(\mathcal{P}_h\theta(J)\big),
 \end{equation}
-Whether a material satisfies \eqref{eq:matsplit} is decidable without knowing
-$W\supvol$: if the split exists then $W(\F) - W(\bar{\F}) = W\supvol(J) -
-W\supvol(1)$ depends on $J$ alone, so holding $J$ fixed while varying the
-isochoric part must leave the difference unmoved. Column~2 of
-\cref{tab:split} is that test, run over seven material models: linear
-elasticity, Saint-Venant--Kirchhoff, neo-Hookean, reciprocal neo-Hookean,
-Seth--Hill, Hencky and the $J_2$ plasticity model of \textcite{SimoHughes:1998},
-as implemented in the finite-element code Norma. Five of the seven satisfy
-it.
-
-\paragraph{A quadratic $W\supvol$.} This condition is a convenience and not a
-necessity. Stationarity in $\bar p$ gives $\bar\theta = \mathcal{P}_h\theta$ regardless of
-the material, and stationarity in $\bar\theta$ then gives
-\begin{equation}
-  \label{eq:pbar-general}
-  \bar p = \mathcal{P}_h\!\left(\partial W\supvol/\partial\bar\theta\right)
-\end{equation}
-in general --- the projection of a known function of the already
-computed $\bar\theta$, one more mass-matrix solve with a nonlinear integrand
-and nothing implicit. When $W\supvol$ is quadratic its derivative is linear,
-$\kappa\bar\theta$ already lies in $Q_h$, the projection in
-\eqref{eq:pbar-general} is the identity, and $\bar p = \kappa\bar\theta$ holds
-pointwise; otherwise $\bar p = \mathcal{P}_h W\supvol{}'(\mathcal{P}_h\theta)$ is a
-doubly projected pressure. The reduction \eqref{eq:collapsed} is exact either
-way, with $W\supvol(\mathcal{P}_h\theta)$ in place of the quadratic, and the
-elimination of \cref{sec:local} is linear either way; what the quadratic case
-gives is the pointwise relation and one projection fewer.
-
-\paragraph{The logarithmic measure itself.} This condition is required by
-nothing in the present section. It is required by \cref{sec:plasticity}.
-
-\begin{table}[tbp]
-  \centering
-  \caption{What seven material models satisfy. Column~2 is the
-  spread of $W(\F) - W(\bar{\F})$ across twenty random isochoric parts at each
-  of four fixed $J \in [0.85, 1.2]$, relative to its own magnitude; a spread
-  below $10^{-12}$ means the split \eqref{eq:matsplit} holds to rounding
-  error. Columns~3 and~4 are the
-  relative residual of a least-squares fit of the extracted $W\supvol(J) =
-  W(J^{1/3}\Id) - W(\Id)$ over $J \in [0.8, 1.25]$ to a quadratic in each
-  candidate volumetric variable; in both exact cases the fitted coefficient is
-  $\kappa/2$ to five digits. Two materials admit a quadratic $W\supvol$, and
-  they disagree on the variable. Script: \code{prototype/materials.jl}, which
-  needs Norma.}
-  \label{tab:split}
-  \begin{tabular}{lccc}
-    \toprule
-    & split \eqref{eq:matsplit} & \multicolumn{2}{c}{$W\supvol$ quadratic in} \\
-    \cmidrule(lr){3-4}
-    material & spread at fixed $J$ & $J - 1$ & $\log J$ \\
-    \midrule
-    Linear elastic              & $2.0\times10^{0}$   & ---                 & ---                 \\
-    Saint-Venant Kirchhoff      & $3.0\times10^{1}$   & ---                 & ---                 \\
-    Neo-Hookean                 & $4.2\times10^{-13}$ & $5.9\times10^{-2}$  & $1.3\times10^{-1}$  \\
-    Reciprocal neo-Hookean      & $4.8\times10^{-13}$ & $1.8\times10^{-1}$  & $6.5\times10^{-3}$  \\
-    Seth--Hill ($m = n = 1$)    & $4.3\times10^{-13}$ & $1.8\times10^{-1}$  & $6.5\times10^{-3}$  \\
-    Hencky                      & $1.4\times10^{-13}$ & $1.8\times10^{-1}$  & $\mathbf{1.7\times10^{-15}}$ \\
-    $J_2$, Simo--Hughes         & $5.9\times10^{-13}$ & $\mathbf{5.3\times10^{-15}}$ & $1.8\times10^{-1}$  \\
-    \bottomrule
-  \end{tabular}
-\end{table}
-
-\paragraph{The case developed here.} The formulation is developed in detail
-for materials satisfying \eqref{eq:matsplit} with a quadratic
-$W\supvol$, because that is where the pointwise relation holds.
-\cref{tab:split} admits exactly two, and they do
-not agree on the variable: Hencky is quadratic in $\log J$ to
-$1.7\times10^{-15}$, and the Simo--Hughes $J_2$ model in its original form is quadratic in
-$J-1$ to $5.3\times10^{-15}$. Each is exact in its
-own variable and wrong by $18\%$ in the other, so material and volumetric
-variable are not independently selectable, and neither choice generalizes to
-the other material. \cref{sec:instances} develops both.
-
-The three remaining split materials --- neo-Hookean, its reciprocal, and
-Seth--Hill --- are admissible with one projection more
-(\cref{sec:general}) and are not developed further.
-
-\subsection{General materials}
-\label{sec:general}
-
-This section gives the element for a material that does not satisfy the
-conditions of \cref{sec:matreq}. Two cases are distinguished by what the
-material exposes. In the first the split \eqref{eq:matsplit} exists and is
-accessible, and only the volumetric energy $W\supvol(\theta)$ is not
-quadratic. In the second nothing is accessible beyond what every
-finite-element code obtains from a material model: the stored energy
-$W(\F)$, the first Piola--Kirchhoff stress $\P(\F) = \partial W/\partial\F$
-and the tangent $\mathbb{A}(\F) = \partial^2 W/\partial\F\partial\F$, with
-the internal variables the model carries. The second case is the general
-one: it applies to a code whose material models cannot be modified, and it
-contains the first and the split form as special cases.
-
-\paragraph{Case 1: an accessible split with a non-quadratic volumetric
-energy.} Nothing in \cref{sec:hw} changes. With $\bar\theta$ and $\bar p$
-in one space $Q_h$, stationarity in $\bar p$ gives $\bar\theta =
-\mathcal{P}_h\theta$ as before, and stationarity in $\bar\theta$ gives
-\begin{equation}
-  \label{eq:pbar-nonquadratic}
-  \int_\Omega \big( W\supvol{}'(\bar\theta) - \bar p \big)\, q \diff V = 0
-  \text{ for all } q \in Q_h,
-  \qquad\text{that is}\qquad
-  \bar p = \mathcal{P}_h\, W\supvol{}'(\bar\theta) ,
-\end{equation}
-the projection of a known function of the already computed $\bar\theta$.
-The constraint term of \eqref{eq:hw} vanishes as in
-\eqref{eq:constraint-vanishes}, because $\bar p$ lies in $Q_h$ and
-$\theta - \mathcal{P}_h\theta$ is orthogonal to it, so the functional
-reduces to
-\begin{equation}
-  \label{eq:collapsed-general}
-  \Pi[\disp] = \int_\Omega W\supiso\!\left(\bar{\F}(\disp)\right) \diff V
-             + \int_\Omega W\supvol\!\left(\mathcal{P}_h \theta\right) \diff V ,
-\end{equation}
-whose derivative reproduces \eqref{eq:pbar-nonquadratic}, since
-$\mathcal{P}_h$ is self-adjoint in $L^2$: $\int W\supvol{}'(\bar\theta)\,
-\mathcal{P}_h(\delta\theta) \diff V = \int \mathcal{P}_h W\supvol{}'(\bar\theta)\,
-\delta\theta \diff V$. The stress at a quadrature point is
-\eqref{eq:pass2} with this $\bar p$. Four things follow.
-\begin{enumerate}
-\item With the constant projection nothing changes: $\bar\theta$ is
-  constant on the element, so $W\supvol{}'(\bar\theta)$ is constant and the
-  projection in \eqref{eq:pbar-nonquadratic} is the identity. This is the
-  mean-dilatation element of \textcite{SimoTaylorPister:1985}, which was
-  formulated for a general $W\supvol$.
-\item With the linear projection the pressure is projected twice, and
-  $\bar p(~\xi_q) \ne W\supvol{}'(\bar\theta(~\xi_q))$: the pressure at a
-  quadrature point is not the constitutive response of the projected
-  strain at that point. Using $W\supvol{}'(\bar\theta(~\xi_q))$ there
-  instead is not the derivative of any functional, gives an unsymmetric
-  tangent and fails the consistency checks of \cref{sec:checks}; it is
-  not admissible.
-\item The tangent replaces the constant matrix $\kappa ~D ~M^{-1}
-  \transpose{~D}$ of \cref{sec:algorithm} by $~D ~M^{-1} \tilde{~U}
-  ~M^{-1} \transpose{~D}$ with $\tilde U_{mn} = \sum_q w_q j_q\,
-  W\supvol{}''(\bar\theta_q)\, \chi_m(~\xi_q) \chi_n(~\xi_q)$, a weighted
-  mass matrix assembled at every iteration, and the volumetric stress
-  $\bar p_q\,\partial ~g/\partial\F$ of \eqref{eq:tangent} uses the
-  projected $\bar p_q$; the tangent stays symmetric. In the linearized
-  problem of \cref{sec:mixed} the compressibility term $-(1/\kappa)(p,q)$
-  becomes a term weighted by $1/W\supvol{}''(\bar\theta)$, which varies
-  inside the element and with the deformation; the inf-sup constant
-  $\beta_h$ is unchanged, since it depends only on the spaces and on the
-  constraint operator, and the constants of Brezzi's theorem then involve
-  the smallest and largest values of $W\supvol{}''$ over the body, which
-  must be positive: $W\supvol$ must be convex in $\theta$ over the range of
-  $\bar\theta$ reached.
-\item The second projection can be avoided by a change of variable. Any
-  $W\supvol(J)$ with a single minimum at $J = 1$ and $W\supvol{}''(1) =
-  \kappa > 0$ is quadratic in
-  \begin{equation}
-    \label{eq:thetafromU}
-    \theta(J) := \operatorname{sign}(J - 1)\, \sqrt{2 W\supvol(J)/\kappa} ,
-  \end{equation}
-  which satisfies \eqref{eq:thetadef} with $\theta = J - 1 + O((J-1)^2)$
-  and is convex-admissible wherever $W\supvol$ is. The element of
-  \cref{sec:algorithm} then applies unchanged with this $\theta$. For the
-  volumetric law $W\supvol = \tfrac{\kappa}{4}(J^2 - 1 - 2\log J)$ of
-  Albany-LCM, for example, $\theta^2 = (J^2 - 1 - 2\log J)/2$. What
-  distinguishes this choice from a non-quadratic $W\supvol$ in the variable
-  $J - 1$ is the quantity averaged over the element, $\mathcal{P}_h\theta$
-  against $\theta(\mathcal{P}_h(J - 1))$; by \cref{rem:thetachoice}
-  the two are different elements that converge to the same solution.
-\end{enumerate}
-
-\paragraph{Case 2: a material without an accessible split.} The element
-calls the material at a modified deformation gradient whose volume is the
-projected one. With $J$ the pointwise Jacobian and
+with $\Pi_{\mathrm{ext}}$ the work of the external forces. For $\theta = J -
+1$, $\tilde J = 1 + \mathcal{P}_h(J - 1) = \mathcal{P}_h J$, and for $\theta =
+\log J$, $\tilde J = \exp(\mathcal{P}_h \log J)$. In the notation of the
+element,
 \begin{equation}
   \label{eq:Ftilde}
   \tilde J := \theta^{-1}\!\big(\mathcal{P}_h\theta(J)\big),
   \qquad
   s := (\tilde J / J)^{1/3},
   \qquad
-  \tilde{\F} := s\,\F,
-  \qquad \det\tilde{\F} = \tilde J ,
+  \tilde{\F} := s\,\F .
 \end{equation}
-the element is the stationarity of
-\begin{equation}
-  \label{eq:Pi-general}
-  \Pi[\disp] = \int_\Omega W\big(\tilde{\F}(\disp)\big) \diff V - \Pi_{\mathrm{ext}} .
-\end{equation}
-Here $\theta^{-1}$ is the inverse of the strictly increasing
-$\theta(J)$; for $\theta = J - 1$, $\tilde J = 1 + \mathcal{P}_h(J - 1) =
-\mathcal{P}_h J$, and for $\theta = \log J$, $\tilde J = \exp(\mathcal{P}_h
-\log J)$. The isochoric part of $\tilde{\F}$ is that of $\F$, since
-$\tilde J^{-1/3}\tilde{\F} = J^{-1/3}\F$, so the material is evaluated at
-the pointwise shape change and the projected volume change.
-Equation~\eqref{eq:Pi-general} is a functional of the motion alone for
-every material, whether or not its energy splits; it is the mean-dilatation
-construction of \textcite{SimoTaylorPister:1985} with the projection
-$\mathcal{P}_h$ in place of the element mean, and with the constant
-projection and $\theta = J - 1$ it is that construction, in which the
-$\bar F$ element of \textcite{deSouzaNeto.etal:1996} replaces the element mean
-of $J$ by its value at the centroid. For a material with the split
-\eqref{eq:matsplit}, $W(\tilde{\F}) = W\supvol(\theta(\tilde J)) +
-W\supiso(\bar{\F}) = W\supvol(\mathcal{P}_h\theta) + W\supiso(\bar{\F})$,
-so \eqref{eq:Pi-general} is \eqref{eq:collapsed-general}, and with a
-quadratic $W\supvol$ it is \eqref{eq:collapsed}: the general element
-contains both.
 
-\paragraph{The residual of case 2.} Let $\tilde{\P} := \P(\tilde{\F})$ be
-the stress the material returns at $\tilde{\F}$, with its internal
-variables updated there, and let
-\begin{equation}
-  \label{eq:ptilde}
-  \tilde p := \frac{1}{3\tilde J}\, \tilde{\P} : \tilde{\F} = \tfrac13 \trace \tilde{~\sigma}
-\end{equation}
-be the mean Cauchy stress at $\tilde{\F}$, positive in expansion. The
+Equation~\eqref{eq:Pi-general} is the mean-dilatation formulation of
+\textcite{SimoTaylorPister:1985}, in which the volumetric strain is replaced by
+its projection onto an element-wise space, with the projection
+$\mathcal{P}_h$ in place of the element mean; with the constant projection
+and $\theta = J - 1$ it is that construction, in which the $\bar F$ element
+of \textcite{deSouzaNeto.etal:1996} replaces the element mean of $J$ by its
+value at the centroid, and it is the mechanism of the $\bar B$ family
+(projected strain--displacement operator) and the $\bar F$ family (projected
+deformation gradient) of elements; \textcite[\S8.12]{BoffiBrezziFortin:2013}
+set out the relation between reduced integration, projected pressure, and
+the mixed method it is equivalent to. The reduction is exact by
+\eqref{eq:constraint-vanishes}, and no property of the material or of
+$\theta$ enters it: the exactness is a property of the discretization, that
+the two auxiliary fields share one space. The quantity the formulation leaves
+open is $Q_h$, which \cref{sec:fe-spaces} selects and \cref{sec:results}
+measures.
+
+\subsection{Requirements on the material}
+\label{sec:matreq}
+
+The general form requires of the material its energy, stress and tangent
+and nothing else, and the choice of $\theta(J)$ is free within
+\eqref{eq:thetadef}. The return map runs at $\tilde{\F}_q$, and the internal
+variables are updated there, so strain and stress are evaluated at the same
+point and the same deformation, as \cref{sec:plasticity} requires. For a
+material whose isochoric response depends on $J$, that response is
+evaluated at $\tilde J$ instead of $J$; the difference is of the order of
+$\theta - \mathcal{P}_h\theta$ and vanishes under refinement. The inf-sup
+constant of the pair depends only on the spaces and is unchanged.
+Coercivity of the linearized operator requires the material's volumetric
+tangent, $\partial\tilde p/\partial\tilde J$ at fixed shape, to be positive
+over the states reached. The logarithmic measure itself is required by
+nothing in the present section; it is required by \cref{sec:plasticity}.
+
+\subsection{Residual, passes and tangent}
+\label{sec:general}
+
+\paragraph{The residual.} With $\tilde{\P}$ the stress the material
+returns at $\tilde{\F}$ of \eqref{eq:Ftilde}, its internal variables
+updated there, and $\tilde p$ of \eqref{eq:ptilde}, the
 variation of \eqref{eq:Ftilde} is $\delta\tilde{\F} = s\,\delta\F +
 \delta s\,\F$ with $\delta s = \tfrac{s}{3}\,(\delta\tilde J/\tilde J -
 \delta J/J)$, $\delta J = J\,\F^{-\mathsf T} : \delta\F$ and
@@ -869,21 +697,12 @@ $\theta = J - 1$ and the constant projection, $\bar p = \tilde p$ on the
 element and \eqref{eq:P-general-material} is $\P_q = s_q \tilde{\P}_q +
 \tilde p\,(J_q - \tilde J)\,\F_q^{-\mathsf T}$.
 
-\paragraph{The passes of case 2.} Three passes over the quadrature points
-replace the two of \cref{sec:algorithm}. The first computes $\bar\theta$
-by \eqref{eq:pass1} and, from it, $\tilde J_q$ and $s_q$. The second forms
-$\tilde{\F}_q$, calls the material once at each point, stores
-$\tilde{\P}_q$ and $\tilde p_q$, and accumulates $\bar b_m = \sum_q w_q
-j_q\, \chi_m(~\xi_q)\, \tilde p_q / \theta'(\tilde J_q)$, from which $\bar p
-= ~M^{-1}\bar{~b}$ with the mass matrix of \eqref{eq:pass1}. The third
-assembles the residual from the stored $\tilde{\P}_q$ and
-\eqref{eq:P-general-material}. The storage is one stress tensor per
-quadrature point of the element; the material is called once per point per
-residual, as in the split form. Where the split is accessible the
-second projection is still exact but the third pass is unnecessary, since
-$\bar p$ follows from $\bar\theta$ alone.
+\paragraph{The passes.} The element computes this residual in three passes
+over its quadrature points (\cref{sec:algorithm}): the projection of
+$\theta$, the material at $\tilde{\F}_q$ with the projection of $\tilde
+p_q/\theta'(\tilde J_q)$, and the stress \eqref{eq:P-general-material}.
 
-\paragraph{The tangent of case 2.} The tangent is the second derivative of
+\paragraph{The tangent.} The tangent is the second derivative of
 \eqref{eq:Pi-general}. Along two increments with gradients $\delta_1\F$ and
 $\delta_2\F$ at the quadrature points,
 \begin{equation}
@@ -936,121 +755,186 @@ The element needs the element-level assembly of \cref{sec:algorithm} and
 one pass more, and its cost per element is one material call per
 quadrature point plus the two $4 \times 4$ solves.
 
-\paragraph{Implementation.} Both forms are implemented in Carina in one
-physics type with a form parameter, chosen at setup: the split form when
-the material exposes the split, the general form otherwise, and the
-general form on request for any material (input key \code{volumetric
-form}). The volumetric variable is a property of the element, not of the
-material, and is $\theta = \log J$ in both forms; the split form applies to
-a material whose own volumetric strain is $\log J$, since its pressure
-$\kappa\bar\theta$ is the stationarity condition of the energy
-$\tfrac{\kappa}{2}\theta^2$ written in the material's $\theta$, and the
-general form to any other (\cref{rem:whichj2}). The general residual takes the three
-passes above with the fourteen stresses $\tilde{\P}_q$ held on the stack.
-Calling the material again in the third pass instead of storing them gives
-the same residual to rounding; on the Taylor bar mesh at $h = 0.75$~mm with
-the $J_2$ model it takes $1.30$ times as long on a CPU with $12$ threads,
-$1.35$ on an AMD RX~7600 and $1.48$ on an NVIDIA L4, and $0.87$ times on a
-V100, $0.75$ on an A100 and $0.74$ on an H100
-(\code{benchmark/tet15-p1/taylor/implicit\_timing.jl}). Carina stores them.
-The element matrix and the diagonal and nodal-block kernels of the
-preconditioners assemble \eqref{eq:tangent-general} in closed form. The
-stress $\P_q$ of \eqref{eq:P-general-material} depends on the deformation
-gradient at its own point and on the element only through $\bar\theta$ and
-$\bar p$, so that its variation is $\delta\P_q = \mathbb{C}_q : \delta\F_q
-+ \mathbb{E}_q\,\delta\bar\theta + \mathbb{H}_q\,\delta\bar p$, with
-$\mathbb{C}_q$ a $9\times9$ matrix and $\mathbb{E}_q$, $\mathbb{H}_q$
-$9\times n_p$ matrices, $n_p$ the number of projection functions; both
-$\delta\bar\theta$ and $\delta\bar p$ are sums over the points of the
-element. The element matrix is then the sum of the quadrature-point
-matrices $w_q j_q\, \mathbb{G}_q \mathbb{C}_q \mathbb{G}_q^{\mathsf T}$,
-$\mathbb{G}_q$ the discrete gradient, and of two corrections of rank at
-most $n_p$, and it uses the material tangent $\mathbb{A}_q$ at
-$\tilde{\F}_q$ once per quadrature point. It equals the derivative of the
-element residual by forward-mode differentiation to rounding, which the
-kernels used before: that derivative took one pass with three directions
-per node, fifteen passes per element, each evaluating $\mathbb{A}_q$ at
-every point. The action on a vector remains one forward-mode pass with one
-direction, in which the material's stress and tangent at $\tilde{\F}_q$
-supply the value and the derivative of $\tilde{\P}_q$, so that a material
-that writes its internal variables into real-valued storage is never
-called with derivative-carrying numbers. On the Taylor bar mesh at $h =
-0.75$~mm with the $J_2$ model in plastic flow, the closed form reduced the
-time of the element matrix from $1078$ to $133$~ms on a CPU with $12$
-threads, against $147$~ms for the split form, and the time of the diagonal
-from $1032$ to $89$~ms against $75$~ms; on an AMD RX~7600 the diagonal
-went from $483$ to $54$~ms, against $22$~ms for the split form, and the
-action takes $30$~ms against $21$~ms. Measured on the Taylor bar mesh at $h = 0.75$~mm
-(\cref{sec:taylor}, $339\,993$ unknowns) with the $J_2$ model, the general
-residual takes $1.36$ times the split form's time on a CPU with $12$
-threads ($16.2$ against $11.9$~ms) and $1.60$ times on an AMD RX~7600
-($13.6$ against $8.5$~ms); per explicit step of a run the ratio is $1.36$
-on a CPU with $16$ threads, $1.42$ on the RX~7600, $1.71$ on an NVIDIA L4,
-$2.18$ on an A100, $2.27$ on a V100 and $2.43$ on an H100
-(\cref{tab:taylordevices}). The split form remains the default for
-that model.
 
-The diagonal and nodal-block kernels of the preconditioners first held, per
-element, the fourteen stresses of the second pass and four $45\times n_p$
-coupling matrices, and evaluated the material twice per quadrature point
-(the stress in the second pass, the stress and the tangent in the third);
-on the GPUs they took $3.2$ to $5.7$ times the split form's diagonal. Two of
-the four matrices are the same matrix, $\mathbb{D} = \sum_q w_q j_q
-\theta'(J_q) J_q (\mathbb{G}_q \F_q^{-\mathsf T}) \chi_q^{\mathsf T}$, which
-depends on the geometry and $J$ only; with $\mathbb{D} M^{-1}$ formed before
-the material loop, the contribution of each quadrature point is added to the
-diagonal at that point, and the second pass accumulates $\bar{~b}$ without
-storing its stresses. The material returns its stress and tangent from one
-call (one return map for $J_2$), and the point matrix is formed without a
-$9\times9\times9$ product. The general diagonal then took $38.9$ instead of
-$53.1$~ms on the RX~7600, and on NVIDIA cards $8.9$ instead of $25.1$~ms
-(H100), $20.0$ instead of $43.2$~ms (A100), $34.6$ instead of $112.4$~ms
-(V100, the same card for both) and $58.2$ instead of $54.5$~ms (L4); on a
-CPU it is unchanged. The register counts of the compiled kernels explain the
-spread: the NVIDIA compiler receives no register limit, but the kernels call
-the element loop and the material as separate device functions, and the
-compiler chose $128$ registers per thread for the restructured kernel on
-every card, against $255$ (L4) and $32$ (H100) for the former one, whose
-local frame was $50$~kB per thread on the H100. Inlining every call into the
-kernel (CUDA.jl's \code{always\_inline}) gives the same kernel on the V100,
-A100, L4 and H100 ($128$ registers, a local frame of $13.7$~kB instead of
-$22$~kB) and shortens the general diagonal by a further $26$ to $44\%$, the
-general action by $14$ to $57\%$, the split action by $41$ to $71\%$ and the
-split diagonal by $28$ to $48\%$ (except on the L4, $+4.5\%$); against the
-former kernel the general diagonal is then $3.9$ (A100), $5.3$ (V100),
-$5.0$ (H100) and $1.3$ (L4) times faster. Marking only the material
-functions inline is not safe: on the A100 the compiler then gave the general
-diagonal $32$ registers and it became $44\%$ slower. Since the
-finite-element library launches its kernels with a backend derived from its
-arrays, the launcher of Carina makes that backend the inlining one for CUDA
-arrays (\code{bin/cuda\_always\_inline.jl}), so that runs on NVIDIA cards are
-compiled with \code{always\_inline}; AMDGPU.jl compiles with it by default,
-which is why inlining the material functions changed nothing on the
-RX~7600.
+\subsection{Materials with a volumetric--isochoric split}
+\label{sec:splitform}
 
-\begin{remark}[The volumetric variable is a modeling choice]
-\label{rem:thetachoice}
-Projecting $\log J$ and projecting $J - 1$ do not give the same element.
-Measured on one tetrahedron under a displacement quadratic in $\bX$, with the
-element mean as the projection and a Hencky material so that both variants use
-the same exact $W\supvol$, the element energies differ by
-$9.4\times10^{-4}$ at $0.5\%$ nominal strain,
-$1.0\times10^{-2}$ at $5\%$,
-$5.6\times10^{-2}$ at $20\%$ and
-$2.7\times10^{-1}$ at $50\%$
-(\code{prototype/materials.jl}). The difference is $O(\text{strain})$ and
-vanishes with it, so both are consistent discretizations of the same continuum
-problem; they are different elements, and they differ by $5.6\%$ to $27\%$ at
-$20\%$ to $50\%$ strain, the finite-deformation regime of
-\cref{sec:problem}. Which variable is projected is therefore a modeling
-decision.
-\end{remark}
+The first specialization is to a stored energy that splits exactly:
+\begin{equation}
+  \label{eq:matsplit}
+  W(\F) = W\supvol(J) + W\supiso(\bar{\F}),
+  \qquad
+  \bar{\F} := J^{-1/3}\F,
+  \qquad
+  \det\bar{\F} = 1 .
+\end{equation}
+Whether a material satisfies \eqref{eq:matsplit} is decidable without knowing
+$W\supvol$: if the split exists then $W(\F) - W(\bar{\F}) = W\supvol(J) -
+W\supvol(1)$ depends on $J$ alone, so holding $J$ fixed while varying the
+isochoric part must leave the difference unmoved. Column~2 of
+\cref{tab:split} is that test, run over seven material models: linear
+elasticity, Saint-Venant--Kirchhoff, neo-Hookean, reciprocal neo-Hookean,
+Seth--Hill, Hencky and the $J_2$ plasticity model of \textcite{SimoHughes:1998},
+as implemented in the finite-element code Norma. Five of the seven satisfy
+it.
+
+\begin{table}[tbp]
+  \centering
+  \caption{What seven material models satisfy. Column~2 is the
+  spread of $W(\F) - W(\bar{\F})$ across twenty random isochoric parts at each
+  of four fixed $J \in [0.85, 1.2]$, relative to its own magnitude; a spread
+  below $10^{-12}$ means the split \eqref{eq:matsplit} holds to rounding
+  error. Columns~3 and~4 are the
+  relative residual of a least-squares fit of the extracted $W\supvol(J) =
+  W(J^{1/3}\Id) - W(\Id)$ over $J \in [0.8, 1.25]$ to a quadratic in each
+  candidate volumetric variable; in both exact cases the fitted coefficient is
+  $\kappa/2$ to five digits. Two materials admit a quadratic $W\supvol$, and
+  they disagree on the variable. Script: \code{prototype/materials.jl}, which
+  needs Norma.}
+  \label{tab:split}
+  \begin{tabular}{lccc}
+    \toprule
+    & split \eqref{eq:matsplit} & \multicolumn{2}{c}{$W\supvol$ quadratic in} \\
+    \cmidrule(lr){3-4}
+    material & spread at fixed $J$ & $J - 1$ & $\log J$ \\
+    \midrule
+    Linear elastic              & $2.0\times10^{0}$   & ---                 & ---                 \\
+    Saint-Venant Kirchhoff      & $3.0\times10^{1}$   & ---                 & ---                 \\
+    Neo-Hookean                 & $4.2\times10^{-13}$ & $5.9\times10^{-2}$  & $1.3\times10^{-1}$  \\
+    Reciprocal neo-Hookean      & $4.8\times10^{-13}$ & $1.8\times10^{-1}$  & $6.5\times10^{-3}$  \\
+    Seth--Hill ($m = n = 1$)    & $4.3\times10^{-13}$ & $1.8\times10^{-1}$  & $6.5\times10^{-3}$  \\
+    Hencky                      & $1.4\times10^{-13}$ & $1.8\times10^{-1}$  & $\mathbf{1.7\times10^{-15}}$ \\
+    $J_2$, Simo--Hughes         & $5.9\times10^{-13}$ & $\mathbf{5.3\times10^{-15}}$ & $1.8\times10^{-1}$  \\
+    \bottomrule
+  \end{tabular}
+\end{table}
+
+For such a material $W(\tilde{\F}) = W\supvol(\theta(\tilde J)) +
+W\supiso(\bar{\F}) = W\supvol(\mathcal{P}_h\theta) + W\supiso(\bar{\F})$, with
+$W\supvol$ written as a function of $\theta$, and \eqref{eq:Pi-general}
+becomes
+\begin{equation}
+  \label{eq:collapsed-general}
+  \Pi[\disp] = \int_\Omega W\supiso\!\left(\bar{\F}(\disp)\right) \diff V
+             + \int_\Omega W\supvol\!\left(\mathcal{P}_h \theta\right) \diff V
+             - \Pi_{\mathrm{ext}} .
+\end{equation}
+The isochoric energy is evaluated at the pointwise $\bar{\F}$ and is never
+projected; plasticity acts entirely inside $W\supiso$, through an isochoric
+internal variable evolved by a return map. The pressure \eqref{eq:pbar-general}
+becomes
+\begin{equation}
+  \label{eq:pbar-nonquadratic}
+  \bar p = \mathcal{P}_h\, W\supvol{}'(\bar\theta) ,
+\end{equation}
+the projection of a known function of $\bar\theta$, since the isochoric
+stress does no work on $\tilde{\F}$; the derivative of
+\eqref{eq:collapsed-general} reproduces it, because $\mathcal{P}_h$ is
+self-adjoint in $L^2$: $\int W\supvol{}'(\bar\theta)\,
+\mathcal{P}_h(\delta\theta) \diff V = \int \mathcal{P}_h W\supvol{}'(\bar\theta)\,
+\delta\theta \diff V$. The stress at a quadrature point is
+\eqref{eq:pass2} with this $\bar p$, the material is called at the pointwise
+deformation for its isochoric part, and the third pass of
+\cref{sec:general} is unnecessary, since $\bar p$ follows from $\bar\theta$
+alone. Four things follow.
+\begin{enumerate}
+\item With the constant projection nothing changes: $\bar\theta$ is
+  constant on the element, so $W\supvol{}'(\bar\theta)$ is constant and the
+  projection in \eqref{eq:pbar-nonquadratic} is the identity. This is the
+  mean-dilatation element of \textcite{SimoTaylorPister:1985}, which was
+  formulated for a general $W\supvol$.
+\item With the linear projection the pressure is projected twice, and
+  $\bar p(~\xi_q) \ne W\supvol{}'(\bar\theta(~\xi_q))$: the pressure at a
+  quadrature point is not the constitutive response of the projected
+  strain at that point. Using $W\supvol{}'(\bar\theta(~\xi_q))$ there
+  instead is not the derivative of any functional, gives an unsymmetric
+  tangent and fails the consistency checks of \cref{sec:checks}; it is
+  not admissible.
+\item The tangent replaces the constant matrix $\kappa ~D ~M^{-1}
+  \transpose{~D}$ of \cref{sec:algorithm} by $~D ~M^{-1} \tilde{~U}
+  ~M^{-1} \transpose{~D}$ with $\tilde U_{mn} = \sum_q w_q j_q\,
+  W\supvol{}''(\bar\theta_q)\, \chi_m(~\xi_q) \chi_n(~\xi_q)$, a weighted
+  mass matrix assembled at every iteration, and the volumetric stress
+  $\bar p_q\,\partial ~g/\partial\F$ of \eqref{eq:tangent} uses the
+  projected $\bar p_q$; the tangent stays symmetric. In the linearized
+  problem of \cref{sec:mixed} the compressibility term $-(1/\kappa)(p,q)$
+  becomes a term weighted by $1/W\supvol{}''(\bar\theta)$, which varies
+  inside the element and with the deformation; the inf-sup constant
+  $\beta_h$ is unchanged, since it depends only on the spaces and on the
+  constraint operator, and the constants of Brezzi's theorem then involve
+  the smallest and largest values of $W\supvol{}''$ over the body, which
+  must be positive: $W\supvol$ must be convex in $\theta$ over the range of
+  $\bar\theta$ reached.
+\item The second projection can be avoided by a change of variable. Any
+  $W\supvol(J)$ with a single minimum at $J = 1$ and $W\supvol{}''(1) =
+  \kappa > 0$ is quadratic in
+  \begin{equation}
+    \label{eq:thetafromU}
+    \theta(J) := \operatorname{sign}(J - 1)\, \sqrt{2 W\supvol(J)/\kappa} ,
+  \end{equation}
+  which satisfies \eqref{eq:thetadef} with $\theta = J - 1 + O((J-1)^2)$
+  and is convex-admissible wherever $W\supvol$ is. The element of
+  \cref{sec:algorithm} then applies unchanged with this $\theta$. For the
+  volumetric law $W\supvol = \tfrac{\kappa}{4}(J^2 - 1 - 2\log J)$ of
+  Albany-LCM, for example, $\theta^2 = (J^2 - 1 - 2\log J)/2$. What
+  distinguishes this choice from a non-quadratic $W\supvol$ in the variable
+  $J - 1$ is the quantity averaged over the element, $\mathcal{P}_h\theta$
+  against $\theta(\mathcal{P}_h(J - 1))$; by \cref{rem:thetachoice}
+  the two are different elements that converge to the same solution.
+\end{enumerate}
+
+
+\subsection{Quadratic volumetric energy}
+\label{sec:energy}
+
+The second specialization is to a split material whose volumetric part is
+quadratic in $\theta$:
+\begin{equation}
+  \label{eq:energy}
+  W(\F) = W\supvol(\theta) + W\supiso(\bar{\F}),
+  \qquad
+  W\supvol(\theta) = \tfrac{\kappa}{2}\theta^2 .
+\end{equation}
+The volumetric constitutive relation is then linear,
+\begin{equation}
+  \label{eq:constitutive}
+  p = \partial W\supvol/\partial\theta = \kappa\theta ,
+\end{equation}
+$\kappa\bar\theta$ already lies in $Q_h$, the projection in
+\eqref{eq:pbar-nonquadratic} is the identity, and
+\begin{equation}
+  \label{eq:collapsed}
+  \bar p = \kappa\bar\theta ,
+  \qquad
+  \Pi[\disp] = \int_\Omega W\supiso\!\left(\bar{\F}(\disp)\right) \diff V
+             + \int_\Omega \tfrac{\kappa}{2}\left(\mathcal{P}_h \theta\right)^2 \diff V
+             - \Pi_{\mathrm{ext}} :
+\end{equation}
+the discrete pressure equals $\kappa\bar\theta$ at every point, and it is
+this linearity --- not the choice of $\theta$ --- that gives the pointwise
+relation of \cref{sec:local} and one projection fewer. With $\bar\theta$ and
+$\bar p$ in $Q_h$ the functional \eqref{eq:collapsed} is exactly the
+three-field functional with $W\supvol(\bar\theta)$ evaluated at the
+independent strain, whose stationarity conditions are those of
+\cref{sec:variations}.
+
+\paragraph{The case developed in detail.} \cref{tab:split} admits two
+materials with a quadratic $W\supvol$, and they do not agree on the variable:
+Hencky is quadratic in $\log J$ to $1.7\times10^{-15}$, and the Simo--Hughes
+$J_2$ model in its original form is quadratic in $J-1$ to
+$5.3\times10^{-15}$. Each is exact in its own variable and wrong by $18\%$ in
+the other. The implemented $J_2$ model replaces its volumetric energy by
+$\tfrac{\kappa}{2}(\log J)^2$ (\cref{rem:whichj2}), so that both
+materials are quadratic in the projected $\log J$. The three remaining split
+materials --- neo-Hookean, its reciprocal, and Seth--Hill --- use
+\cref{sec:splitform} with one projection more, and any other material uses
+\cref{sec:general}.
 
 \subsection{The two admissible instances}
 \label{sec:instances}
 
 \cref{tab:split} leaves two materials. They agree on everything
-\crefrange{sec:kinematics}{sec:meandilatation} requires;
+\crefrange{sec:kinematics}{sec:general} requires;
 \cref{tab:instances} lists where they differ.
 
 \begin{table}[tbp]
@@ -1062,22 +946,24 @@ decision.
   part of the multiplicative decomposition $\F = \F^{\mathrm e}\F^{\mathrm p}$, and
   $\bar{~b}^{\mathrm e} := J^{-2/3}~b^{\mathrm e}$ its isochoric part.}
   \label{tab:instances}
-  \begin{tabular}{lll}
+  \small
+  \begin{tabular}{llll}
     \toprule
-                                & Hencky                       & Simo--Hughes \\
+                                & Hencky                       & Simo--Hughes & Simo--Hughes \\
+                                &                              & (original)   & (implemented) \\
     \midrule
-    volumetric variable $\theta$          & $\log J$           & $J - 1$ \\
-    $\theta'(J)$                          & $1/J$              & $1$ \\
-    $\partial\theta/\partial\F$           & $\F^{-\mathsf T}$  & $J\,\F^{-\mathsf T}$ \\
-    $W\supvol(\theta)$                    & $\tfrac{\kappa}{2}(\log J)^2$ & $\tfrac{\kappa}{2}(J-1)^2$ \\
+    volumetric variable $\theta$          & $\log J$           & $J - 1$ & $\log J$ \\
+    $\theta'(J)$                          & $1/J$              & $1$ & $1/J$ \\
+    $\partial\theta/\partial\F$           & $\F^{-\mathsf T}$  & $J\,\F^{-\mathsf T}$ & $\F^{-\mathsf T}$ \\
+    $W\supvol(\theta)$                    & $\tfrac{\kappa}{2}(\log J)^2$ & $\tfrac{\kappa}{2}(J-1)^2$ & $\tfrac{\kappa}{2}(\log J)^2$ \\
     \midrule
-    isochoric argument                    & $\edev = \dev\eps$, $\eps = \tfrac12\log\C$
-                                                               & $\bar{~b}^{\mathrm e}$ \\
+    isochoric argument                    & $\edev = \dev\eps$
+                                                               & \multicolumn{2}{l}{$\bar{~b}^{\mathrm e}$} \\
     $W\supiso$                            & $\mu\norm{\edev}^2$
-                                                               & $\tfrac{\mu}{2}(\trace\bar{~b}^{\mathrm e} - 3)$ \\
-    return map                            & radial return in $\eps$ & radial return on $\bar{~b}^{\mathrm e}$ \\
-    small-strain models usable unmodified & yes                & no \\
-    implemented in Carina                 & no                 & yes, with consistent tangent \\
+                                                               & \multicolumn{2}{l}{$\tfrac{\mu}{2}(\trace\bar{~b}^{\mathrm e} - 3)$} \\
+    return map                            & radial return in $\eps$ & \multicolumn{2}{l}{radial return on $\bar{~b}^{\mathrm e}$} \\
+    small-strain models usable            & yes                & \multicolumn{2}{l}{no} \\
+    implemented in Carina                 & no                 & no & yes, consistent tangent \\
     \bottomrule
   \end{tabular}
 \end{table}
@@ -1107,7 +993,7 @@ $W\supiso$ independent of $J$ by construction. Both are exact, and
 follow.
 
 \paragraph{The generic development covers both.} Nothing in
-\crefrange{sec:kinematics}{sec:meandilatation}, and nothing in the
+\crefrange{sec:kinematics}{sec:general}, and nothing in the
 discretization of \crefrange{sec:fe-spaces}{sec:local}, refers to either
 column of \cref{tab:instances}. The reduction \eqref{eq:collapsed}, the
 pointwise relation $\bar p = \kappa\bar\theta$, and the element-local
@@ -1208,10 +1094,11 @@ the same statement reads $\P = \F^{-\mathsf T}\sdev$, which agrees with
 
 The Kirchhoff pressure $\varpi$ carries the whole of the instance dependence.
 For the Hencky instance $\theta'(J)J = 1$ and $\varpi = \bar p$; for the
-Simo--Hughes instance $\theta'(J)J = J$ and $\varpi = J\bar p$, giving
-$\btau = J\bar p\,\Id + \sdev$ with $\bar p = \kappa(J-1)$, which is the
-Kirchhoff stress of \textcite[BOX 9.1]{SimoHughes:1998} and is what both codes
-compute. Agreement of \eqref{eq:P-general} with both implementations confirms
+Simo--Hughes instance in its original form $\theta'(J)J = J$ and $\varpi =
+J\bar p$, giving $\btau = J\bar p\,\Id + \sdev$ with $\bar p = \kappa(J-1)$,
+the Kirchhoff stress of \textcite[BOX 9.1]{SimoHughes:1998}; with the
+logarithmic volumetric energy, as implemented in both codes, $\varpi = \bar
+p$ as for the Hencky instance. Agreement of \eqref{eq:P-general} with both implementations confirms
 the normalization \eqref{eq:thetadef}.
 
 \begin{remark}[Coaxiality is an elastic property]
@@ -1250,6 +1137,102 @@ another. \cref{sec:fivefield} gives the construction that adds strain as an
 independent field should a later requirement demand it.
 \end{remark}
 
+\subsection{Implementation in Carina}
+\label{sec:impl}
+
+Both forms are implemented in Carina in one
+physics type with a form parameter, chosen at setup: the split form when
+the material exposes the split, the general form otherwise, and the
+general form on request for any material (input key \code{volumetric
+form}). The volumetric variable is a property of the element, not of the
+material, and is $\theta = \log J$ in both forms; the split form applies to
+a material whose own volumetric strain is $\log J$, since its pressure
+$\kappa\bar\theta$ is the stationarity condition of the energy
+$\tfrac{\kappa}{2}\theta^2$ written in the material's $\theta$, and the
+general form to any other (\cref{rem:whichj2}). The general residual takes the three
+passes above with the fourteen stresses $\tilde{\P}_q$ held on the stack.
+Calling the material again in the third pass instead of storing them gives
+the same residual to rounding; on the Taylor bar mesh at $h = 0.75$~mm with
+the $J_2$ model it takes $1.30$ times as long on a CPU with $12$ threads,
+$1.35$ on an AMD RX~7600 and $1.48$ on an NVIDIA L4, and $0.87$ times on a
+V100, $0.75$ on an A100 and $0.74$ on an H100
+(\code{benchmark/tet15-p1/taylor/implicit\_timing.jl}). Carina stores them.
+The element matrix and the diagonal and nodal-block kernels of the
+preconditioners assemble \eqref{eq:tangent-general} in closed form. The
+stress $\P_q$ of \eqref{eq:P-general-material} depends on the deformation
+gradient at its own point and on the element only through $\bar\theta$ and
+$\bar p$, so that its variation is $\delta\P_q = \mathbb{C}_q : \delta\F_q
++ \mathbb{E}_q\,\delta\bar\theta + \mathbb{H}_q\,\delta\bar p$, with
+$\mathbb{C}_q$ a $9\times9$ matrix and $\mathbb{E}_q$, $\mathbb{H}_q$
+$9\times n_p$ matrices, $n_p$ the number of projection functions; both
+$\delta\bar\theta$ and $\delta\bar p$ are sums over the points of the
+element. The element matrix is then the sum of the quadrature-point
+matrices $w_q j_q\, \mathbb{G}_q \mathbb{C}_q \mathbb{G}_q^{\mathsf T}$,
+$\mathbb{G}_q$ the discrete gradient, and of two corrections of rank at
+most $n_p$, and it uses the material tangent $\mathbb{A}_q$ at
+$\tilde{\F}_q$ once per quadrature point. It equals the derivative of the
+element residual by forward-mode differentiation to rounding, which the
+kernels used before: that derivative took one pass with three directions
+per node, fifteen passes per element, each evaluating $\mathbb{A}_q$ at
+every point. The action on a vector remains one forward-mode pass with one
+direction, in which the material's stress and tangent at $\tilde{\F}_q$
+supply the value and the derivative of $\tilde{\P}_q$, so that a material
+that writes its internal variables into real-valued storage is never
+called with derivative-carrying numbers. On the Taylor bar mesh at $h =
+0.75$~mm with the $J_2$ model in plastic flow, the closed form reduced the
+time of the element matrix from $1078$ to $133$~ms on a CPU with $12$
+threads, against $147$~ms for the split form, and the time of the diagonal
+from $1032$ to $89$~ms against $75$~ms; on an AMD RX~7600 the diagonal
+went from $483$ to $54$~ms, against $22$~ms for the split form, and the
+action takes $30$~ms against $21$~ms. Measured on the Taylor bar mesh at $h = 0.75$~mm
+(\cref{sec:taylor}, $339\,993$ unknowns) with the $J_2$ model, the general
+residual takes $1.36$ times the split form's time on a CPU with $12$
+threads ($16.2$ against $11.9$~ms) and $1.60$ times on an AMD RX~7600
+($13.6$ against $8.5$~ms); per explicit step of a run the ratio is $1.36$
+on a CPU with $16$ threads, $1.42$ on the RX~7600, $1.71$ on an NVIDIA L4,
+$2.18$ on an A100, $2.27$ on a V100 and $2.43$ on an H100
+(\cref{tab:taylordevices}). The split form remains the default for
+that model.
+
+The diagonal and nodal-block kernels of the preconditioners first held, per
+element, the fourteen stresses of the second pass and four $45\times n_p$
+coupling matrices, and evaluated the material twice per quadrature point
+(the stress in the second pass, the stress and the tangent in the third);
+on the GPUs they took $3.2$ to $5.7$ times the split form's diagonal. Two of
+the four matrices are the same matrix, $\mathbb{D} = \sum_q w_q j_q
+\theta'(J_q) J_q (\mathbb{G}_q \F_q^{-\mathsf T}) \chi_q^{\mathsf T}$, which
+depends on the geometry and $J$ only; with $\mathbb{D} M^{-1}$ formed before
+the material loop, the contribution of each quadrature point is added to the
+diagonal at that point, and the second pass accumulates $\bar{~b}$ without
+storing its stresses. The material returns its stress and tangent from one
+call (one return map for $J_2$), and the point matrix is formed without a
+$9\times9\times9$ product. The general diagonal then took $38.9$ instead of
+$53.1$~ms on the RX~7600, and on NVIDIA cards $8.9$ instead of $25.1$~ms
+(H100), $20.0$ instead of $43.2$~ms (A100), $34.6$ instead of $112.4$~ms
+(V100, the same card for both) and $58.2$ instead of $54.5$~ms (L4); on a
+CPU it is unchanged. The register counts of the compiled kernels explain the
+spread: the NVIDIA compiler receives no register limit, but the kernels call
+the element loop and the material as separate device functions, and the
+compiler chose $128$ registers per thread for the restructured kernel on
+every card, against $255$ (L4) and $32$ (H100) for the former one, whose
+local frame was $50$~kB per thread on the H100. Inlining every call into the
+kernel (CUDA.jl's \code{always\_inline}) gives the same kernel on the V100,
+A100, L4 and H100 ($128$ registers, a local frame of $13.7$~kB instead of
+$22$~kB) and shortens the general diagonal by a further $26$ to $44\%$, the
+general action by $14$ to $57\%$, the split action by $41$ to $71\%$ and the
+split diagonal by $28$ to $48\%$ (except on the L4, $+4.5\%$); against the
+former kernel the general diagonal is then $3.9$ (A100), $5.3$ (V100),
+$5.0$ (H100) and $1.3$ (L4) times faster. Marking only the material
+functions inline is not safe: on the A100 the compiler then gave the general
+diagonal $32$ registers and it became $44\%$ slower. Since the
+finite-element library launches its kernels with a backend derived from its
+arrays, the launcher of Carina makes that backend the inlining one for CUDA
+arrays (\code{bin/cuda\_always\_inline.jl}), so that runs on NVIDIA cards are
+compiled with \code{always\_inline}; AMDGPU.jl compiles with it by default,
+which is why inlining the material functions changed nothing on the
+RX~7600.
+
+
 \section{Discretization}
 \label{sec:discretization}
 
@@ -1270,11 +1253,11 @@ carry both $\bar\theta$ and $\bar p$. Two requirements fix the choice.
 
 \paragraph{Same space for both scalars.} $\bar\theta$ and $\bar p$ are placed in one
 space $Q_h$. This is what makes the constraint term vanish identically and the
-functional reduce to \eqref{eq:collapsed}; it is the only thing that reduction
-needs. Given it, and a quadratic $W\supvol$ (\cref{sec:matreq}),
-\eqref{eq:variations}$_2$ reads $\bar p = \kappa\bar\theta$ pointwise rather
-than in a projected sense, and the composition
-$\bar p = \kappa\,\mathcal{P}_h(\theta)$ is well defined. Splitting the two scalars
+functional reduce to \eqref{eq:Pi-general} for any material; it is the only
+thing that reduction needs. Given it, $\bar p$ is the projection
+\eqref{eq:pbar-general} of the material's mean stress, and for a split
+material with a quadratic $W\supvol$ (\cref{sec:energy})
+$\bar p = \kappa\bar\theta$ holds pointwise rather than in a projected sense. Splitting the two scalars
 across different spaces makes the constitutive relation hold only after a
 projection, determines one field only through its projection onto the other's
 space, and can leave the discrete system singular.
@@ -1413,15 +1396,14 @@ every Newton iteration of every step, and
   \label{eq:projection}
   M \{\bar\theta\} = \int_\Omega \chi_m \, \theta(\disp) \diff V,
   \qquad
-  \bar p = \kappa \bar\theta ,
+  M \{\bar p\} = \int_\Omega \chi_m \, \frac{\tilde p}{\theta'(\tilde J)} \diff V
 \end{equation}
-is an element-local solve, with $\theta = \log J$ for a Hencky material and
-$\theta = J - 1$ for the Simo--Hughes one (\cref{tab:instances}). The second
-relation in \eqref{eq:projection} holds pointwise, rather than only
-after projection, precisely because $W\supvol$ is quadratic; for a material
-where it is not, it is replaced by a second projection with the same
-factorization (\cref{sec:general}). Substituting $\bar p(\disp)$ into
-\eqref{eq:variations}$_1$ leaves a displacement-sized nonlinear problem whose
+are element-local solves with the same factorization, the second the
+projection \eqref{eq:pbar-general} of the material's mean stress. For a
+split material the second integrand is $W\supvol{}'(\bar\theta)$, and for a
+quadratic $W\supvol$ the second solve is unnecessary, since $\bar p =
+\kappa\bar\theta$ pointwise. Substituting $\bar p(\disp)$ into the residual
+leaves a displacement-sized nonlinear problem whose
 tangent retains the sparsity of the displacement mesh --- the auxiliary fields
 never couple two elements. This is the property that keeps CT10's tangent as sparse as a displacement element's, and it is
 preserved here.
@@ -1536,8 +1518,9 @@ with $\chi = (1, \xi_1, \xi_2, \xi_3)$ in the reference coordinates
 $~\xi$ of the element; the constant projection, the element TET15-P0, which \cref{sec:cook} also
 measures, has $\chi = (1)$. The mass matrix of the projection is taken with
 the reference-configuration volume element, so it does not change with the
-deformation. Two passes over the quadrature points $~\xi_q$, with weights
-$w_q$ and reference Jacobian determinants $j_q$, compute the residual.
+deformation. The quadrature points $~\xi_q$ have weights $w_q$ and
+reference Jacobian determinants $j_q$. The residual takes three passes over
+them for a general material, and two for a split material.
 
 \paragraph{First pass: the projected volumetric strain.} At each quadrature
 point, $\F_q = \Id + \sum_a ~u_a \otimes \Grad N_a(~\xi_q)$, $J_q =
@@ -1550,14 +1533,33 @@ point, $\F_q = \Id + \sum_a ~u_a \otimes \Grad N_a(~\xi_q)$, $J_q =
   \qquad
   \bar\theta = ~M^{-1} ~b ,
 \end{equation}
-a $4 \times 4$ solve, and the projected strain and pressure at each point
-are $\bar\theta_q = \sum_m \chi_m(~\xi_q)\,\bar\theta_m$ and $\bar p_q =
-\kappa \bar\theta_q$.
+a $4 \times 4$ solve, and the projected strain at each point is
+$\bar\theta_q = \sum_m \chi_m(~\xi_q)\,\bar\theta_m$, from which $\tilde J_q
+= \theta^{-1}(\bar\theta_q)$ and $s_q = (\tilde J_q/J_q)^{1/3}$. This pass is
+the same for every material.
 
-\paragraph{Second pass: the stress and the residual.} At each quadrature
-point the material supplies the isochoric first Piola--Kirchhoff stress
-$\P\supiso_q$ from $\F_q$ and its internal variables, with its own return
-map, and the element adds the volumetric part with the projected pressure:
+\paragraph{Second pass, general material: the material at $\tilde{\F}_q$.}
+At each point the element forms $\tilde{\F}_q = s_q\F_q$, calls the material
+once with its internal variables, stores $\tilde{\P}_q$ and $\tilde p_q$ of
+\eqref{eq:ptilde}, and accumulates $\bar b_m = \sum_q w_q j_q\,
+\chi_m(~\xi_q)\, \tilde p_q / \theta'(\tilde J_q)$, from which $\bar p =
+~M^{-1}\bar{~b}$ with the mass matrix of \eqref{eq:pass1}.
+
+\paragraph{Third pass, general material: the residual.} From the stored
+$\tilde{\P}_q$ the element forms the stress \eqref{eq:P-general-material} at
+each point and the residual $~R_a = \sum_q w_q j_q\, \P_q \Grad N_a(~\xi_q)$.
+The storage is one stress tensor per quadrature point; the material is
+called once per point per residual. The tangent is
+\eqref{eq:tangent-general}, assembled in closed form (\cref{sec:impl}).
+
+\paragraph{Second pass, split material: the stress and the residual.} For a
+material with the split \eqref{eq:matsplit} the pressure follows from
+$\bar\theta$ alone, $\bar p = \mathcal{P}_h W\supvol{}'(\bar\theta)$, and
+for a quadratic $W\supvol$ it is $\bar p_q = \kappa\bar\theta_q$ at each
+point, with no second projection. At each quadrature point the material
+supplies the isochoric first Piola--Kirchhoff stress $\P\supiso_q$ from
+$\F_q$ and its internal variables, with its own return map, and the element
+adds the volumetric part with the projected pressure:
 \begin{equation}
   \label{eq:pass2}
   \P_q = \P\supiso_q + \bar p_q\, ~g_q,
@@ -1567,16 +1569,18 @@ map, and the element adds the volumetric part with the projected pressure:
   ~R_a = \sum_q w_q j_q\, \P_q \Grad N_a(~\xi_q) .
 \end{equation}
 The residual is the pointwise one with the projected pressure in place of
-$\kappa\theta_q$; it is the derivative of the element energy
-$\sum_q w_q j_q \big[ W\supiso(\bar\F_q) + \tfrac{\kappa}{2} \bar\theta_q^2 \big]$
-with respect to the nodal displacements, which \cref{sec:checks} verifies
-by differences.
+the pointwise one; for a quadratic $W\supvol$ it is the derivative of the
+element energy $\sum_q w_q j_q \big[ W\supiso(\bar\F_q) + \tfrac{\kappa}{2}
+\bar\theta_q^2 \big]$ with respect to the nodal displacements, which
+\cref{sec:checks} verifies by differences. With the same material the
+general form gives the same residual to rounding (\cref{sec:checks}) at one
+pass more.
 
-\paragraph{The tangent.} The derivative of \eqref{eq:pass2} along a nodal
-displacement increment $~v$ with gradient $\Grad~v_q$ at the quadrature
-points has three parts: the isochoric material tangent of the model, the
-geometric term of the volumetric stress, and the coupling through the
-projection,
+\paragraph{The tangent of the split form.} For a quadratic $W\supvol$ the
+derivative of \eqref{eq:pass2} along a nodal displacement increment $~v$
+with gradient $\Grad~v_q$ at the quadrature points has three parts: the
+isochoric material tangent of the model, the geometric term of the
+volumetric stress, and the coupling through the projection,
 \begin{equation}
   \label{eq:tangent}
   \begin{aligned}
@@ -1599,27 +1603,30 @@ The third term couples the quadrature points of the element: in matrix form
 it adds $\kappa\, ~D ~M^{-1} \transpose{~D}$ to the sum of the
 quadrature-point matrices, with $~D = \sum_q w_q j_q\, (\Grad N \cdot
 ~g_q)\, \transpose{\chi(~\xi_q)}$ the matrix that maps nodal displacements
-to the right-hand side of \eqref{eq:pass1}. The tangent is symmetric, since
-it is the second derivative of the element energy. The matrix-free
-tangent--vector product is \eqref{eq:tangent} applied to $~v$ with the
-two passes; the assembled tangent, its diagonal and its nodal blocks are
-formed from the same three terms.
+to the right-hand side of \eqref{eq:pass1}. For a non-quadratic
+$W\supvol$ the factor $\kappa$ becomes the weighted mass matrix of
+\cref{sec:splitform}. The tangent is symmetric, since it is the second
+derivative of the element energy. The matrix-free tangent--vector product is
+\eqref{eq:tangent} applied to $~v$ with the two passes; the assembled
+tangent, its diagonal and its nodal blocks are formed from the same three
+terms.
 
-\paragraph{What the material supplies.} A material admissible for the
-element provides, at a quadrature point with its internal variables: the
-volumetric strain measure $\theta(J)$ with $\theta'(J)$ and $\theta''(J)$;
-the bulk modulus $\kappa$; the isochoric energy $W\supiso(\bar\F)$; the
-isochoric first Piola--Kirchhoff stress, together with the update of the
-internal variables it entails; and the isochoric tangent
-$\partial\P\supiso/\partial\F$. For the Simo--Hughes $J_2$ model,
-$\theta = \log J$, $\theta' = 1/J$, $\theta'' = -1/J^2$, $\kappa = \lambda +
-2\mu/3$ from the Lam\'e constants, and the isochoric stress and tangent are
-those of BOX~9.1 of \textcite{SimoHughes:1998} with the volumetric term
-omitted; the return map on $\bar{~b}^{\mathrm e}$ and the internal
-variables $\F^{\mathrm p}$ and $\bar\epsilon^{\mathrm p}$ are unchanged.
-For a material without an accessible split, the passes and the stress are
-those of \cref{sec:general}, with the material called at the modified
-deformation gradient \eqref{eq:Ftilde}.
+\paragraph{What the material supplies.} For the general form, the material
+supplies at a quadrature point, with its internal variables, the stress
+$\tilde{\P}$ at $\tilde{\F}$ together with the update of the internal
+variables it entails, and the tangent $\mathbb{A}$ at $\tilde{\F}$; the
+energy is needed only to verify the residual. For the split form it
+supplies the volumetric strain measure $\theta(J)$ with $\theta'(J)$ and
+$\theta''(J)$; $W\supvol$ or, when quadratic, the bulk modulus $\kappa$; the
+isochoric energy $W\supiso(\bar\F)$; the isochoric first Piola--Kirchhoff
+stress with the update of its internal variables; and the isochoric tangent
+$\partial\P\supiso/\partial\F$. For the Simo--Hughes $J_2$ model as
+implemented, $\theta = \log J$, $\theta' = 1/J$, $\theta'' = -1/J^2$,
+$\kappa = \lambda + 2\mu/3$ from the Lam\'e constants, and the isochoric
+stress and tangent are those of BOX~9.1 of \textcite{SimoHughes:1998} with the
+volumetric term omitted; the return map on $\bar{~b}^{\mathrm e}$ and the
+internal variables $\F^{\mathrm p}$ and $\bar\epsilon^{\mathrm p}$ are
+unchanged.
 
 \paragraph{Assembly.} Because the first pass needs every quadrature point
 of the element before the second can begin, the element is assembled as a
@@ -1748,7 +1755,7 @@ hardening, viscoplasticity, damage --- is usable without reformulation. This is 
 practical content of preferring a Hu--Washizu structure over one built around a
 particular stress--strain pairing. This property belongs to the
 logarithmic measure and not to the Hu--Washizu structure, so it is the one
-place where \cref{sec:matreq} does not apply: an admissible material
+requirement beyond those of \cref{sec:matreq}: an admissible material
 in the sense of \eqref{eq:matsplit} need not have it, and the Simo--Hughes
 model both codes implement does not (\cref{rem:whichj2}).
 
@@ -2675,7 +2682,10 @@ long-wavelength motions of the block and the counts fall for the
 constant-pressure pairs too, to zero at $N = 5$ for $P_2/P_0$ and four for
 the face-bubbled pair, so the spurious modes are then above the twentieth;
 they are not absent, as the whole-boundary rows show. Whether a nonlinear
-solve excites them is the open measurement of \cref{sec:verify}.
+solve excites them is not settled: the indentation benchmark of
+\cref{sec:punch} finds no persistent element-to-element pressure mode in
+CT10, but its measure compares element averages and does not resolve a
+dilatation that varies within an element (\cref{sec:verify}).
 
 \paragraph{Taylor--Hood is the worst pair on this measure.} Its pressure is
 continuous, so its kernel is divergence-free only against continuous linear
@@ -3440,13 +3450,16 @@ written in these runs and is not compared.
 
 This section measures the element in quasi-static finite-deformation
 plasticity with a plastic zone confined by elastic material at
-$\kappa/\mu = 10^4$, the regime in which the soft mode of CT10 is expected (\cref{sec:plastic}), against CT10, Sierra/SM TET15-P1 and the
-plain fifteen-node tetrahedron, on the same meshes. The problem has no
+$\kappa/\mu = 10^4$, the regime in which \textcite{Foulk.etal:2021} report a
+soft mode of constant-pressure elements and the linearized analysis of
+\cref{sec:plastic} finds the dilatation of their softest modes not to decay,
+against CT10, Sierra/SM TET15-P1 and the plain fifteen-node tetrahedron, on
+the same meshes. The problem has no
 published three-dimensional tetrahedral instance; its definition is the
 reference. The measured quantities are the punch force, the element-to-element
 jumps of the pressure and of the equivalent plastic strain near the punch,
-and the departure of the surface displacement from axisymmetry. The results
-at the coarsest level are reported here; the finer level is in progress.
+and the departure of the surface displacement from axisymmetry, on four
+levels of refinement.
 
 \paragraph{Problem.} A cylinder of radius $R = 4a$ and height $H = 4a$,
 $a = 1$~mm, rests on a frictionless rigid plane ($u_z = 0$ on the base,
@@ -3482,10 +3495,11 @@ four-node tetrahedra of size $h$ within $r \le 2a$, $z \ge H - 2a$ and $4h$
 elsewhere, the quarter circle of the footprint imprinted on the top face so
 that its edge lies on element edges, and smoothed by Cubit's condition-number
 smoother only, so that the footprint circle and the symmetry planes stay
-exact. Three levels, $h = a/4$, $a/8$ and $a/16$, have $6187$, $38\,818$
-and $277\,530$ tetrahedra, $9146$, $54\,582$ and $380\,564$ nodes as
-\code{TETRA10} meshes and $28\,129$, $172\,391$ and $1\,218\,149$ as
-\code{TETRA15} meshes; the smallest shape quality is $0.58$ to $0.62$. Four
+exact. Four levels, $h = a/2$, $a/4$, $a/8$ and $a/16$, have $944$, $6187$,
+$38\,818$ and $277\,530$ tetrahedra, $1566$, $9146$, $54\,582$ and $380\,564$
+nodes as \code{TETRA10} meshes and $4537$, $28\,129$, $172\,391$ and
+$1\,218\,149$ as \code{TETRA15} meshes; the smallest shape quality is
+$0.58$ to $0.65$. Four
 elements are compared on each mesh: the Sierra/SM CT10
 with its stabilization parameter $\alpha = 0.1$ and with $\alpha = 0$
 (\code{TETRA10} meshes), Sierra/SM TET15-P1
@@ -3592,75 +3606,170 @@ the sub-tetrahedra of CT10 are invisible to it, so a mode confined within
 elements would not register. Two levels give one ratio, which distinguishes
 a decrease from no decrease but not first order from second.
 
-\paragraph{Results at $h = a/4$.} \cref{tab:punch} gives the full
-punch force at $t = 1$, the mean and the maximum of the jumps at $t = 1$,
-and the axisymmetry measure. The axisymmetry
-measure is the standard deviation over the angle of $u_z$ on the top face in
-radial bins of width $a/8$, relative to the mean pile-up. The two
-implementations of TET15-P1 agree in force to $0.05\%$ at $t = 1$ and to
-$0.17\%$ at every output time, in the jump statistics to the second digit
-and in the axisymmetry measure to the third, and their meridian renders of
-the pressure are indistinguishable by eye; for the plain element the two
-codes agree in force to $0.015\%$, with a lower pressure jump in Carina
-because its element mean is over the fourteen quadrature values where
-Sierra/SM writes one element value. TET15-P1 has the smallest pressure jumps
-of the four elements, half those of CT10 in case~A and
-$0.4$ to $0.6$ of them in case~B, with comparable jumps of the plastic
-strain; the plain element is stiffer than TET15-P1 by $12.7\%$ (A) and
-$33.6\%$ (B) with pressure jumps six to seven times larger, the locking
-expected of it. The stabilization $\alpha = 0.1$ raises the force of the
-CT10 by $3.1\%$ (A) and $4.4\%$ (B) and its mean pressure
-jump by $9\%$ (A) and $42\%$ (B); without it CT10 is
-within $0.2\%$ (A) and $0.6\%$ (B) of TET15-P1 in force. The axisymmetry
-measure, $0.10$ to $0.57$, is dominated by the coarse unstructured mesh at
-this level and does not discriminate between elements. Sierra/SM TET15-P1
-implementation needs $65$ to $103$ FETI iterations per solve against $154$
-to $167$ for CT10 and about $400$ for the plain
-element.
+\paragraph{Results.} \cref{tab:punchforce,tab:punchjump}
+give the full punch force at $t = 1$ and the jump statistics of the pressure
+at $t = 1$ on the four levels; Carina projects $\log J$, as Sierra/SM
+TET15-P1 does (\cref{rem:whichj2}). The Sierra/SM rows are the
+hypoelastic model; the multiplicative model agrees with it to five digits in
+force and three in the statistics in every completed pair, and replaces it in
+CT10 $\alpha = 0$, case~B, $h = a/8$, where the hypoelastic run stalled.
 
 \begin{table}[tbp]
 \centering
-\caption{Punch indentation, quarter model, $h = a/4$ ($6187$ elements):
-full punch force at $t = 1$ in N, mean and maximum of the normalized
-interior-face jumps of the pressure $p$ and of the equivalent plastic
-strain near the punch at $t = 1$, the axisymmetry measure, and the number
-of step cutbacks. Sierra/SM rows: the hypoelastic model; the multiplicative
-model agrees to the digits shown. Carina rows: V100S, conjugate gradients
-with the multigrid preconditioner at a cap of $1000$ iterations, before the
-compressible operator. Case~B of Carina in progress.}
-\label{tab:punch}
-\begin{tabular}{llr cc cc c r}
+\caption{Punch indentation, quarter model: full punch force in N at $t = 1$.
+Carina TET15-P1 projects $\log J$; its rows at $h = a/8$ and in case~B at
+$h = a/4$ are running, and the Sierra/SM rows at $h = a/16$ other than
+CT10 in case~A are running. Plain \code{TETRA15}: Carina (the
+Sierra/SM runs at $a/8$ ended at a time limit at $t \approx 0.08$); the two
+codes agree to $0.02\%$ at $a/2$ and $a/4$.}
+\label{tab:punchforce}
+\begin{tabular}{l rrrr rrr}
 \toprule
-element & code & force & \multicolumn{2}{c}{$p$ jump} & \multicolumn{2}{c}{eqps jump} & axisym. & cuts \\
- & & & mean & max & mean & max & & \\
+& \multicolumn{4}{c}{Case A, $H = 10^7$~Pa} & \multicolumn{3}{c}{Case B, $H = 0$} \\
+\cmidrule(lr){2-5}\cmidrule(lr){6-8}
+element & $a/2$ & $a/4$ & $a/8$ & $a/16$ & $a/2$ & $a/4$ & $a/8$ \\
 \midrule
-\multicolumn{9}{l}{Case A, $H = 10^7$~Pa} \\
-CT10, $\alpha = 0.1$ & Sierra/SM & 24.954 & 0.048 & 1.47 & 0.030 & 0.65 & 0.104 & 41 \\
-CT10, $\alpha = 0$   & Sierra/SM & 24.202 & 0.044 & 1.44 & 0.030 & 0.69 & 0.168 & 49 \\
-TET15-P1                       & Sierra/SM & 24.160 & 0.024 & 0.86 & 0.025 & 0.67 & 0.168 & 12 \\
-TET15-P1                       & Carina    & 24.149 & 0.025 & 0.85 & 0.025 & 0.65 & 0.168 & 1 \\
-plain \code{TETRA15}           & Sierra/SM & 27.225 & 0.176 & 1.97 & 0.034 & 0.56 & 0.144 & 0 \\
-plain \code{TETRA15}           & Carina    & 27.221 & 0.152 & 1.53 & 0.034 & 0.56 & 0.144 & 0 \\
-\midrule
-\multicolumn{9}{l}{Case B, $H = 0$} \\
-CT10, $\alpha = 0.1$ & Sierra/SM & 14.645 & 0.078 & 1.45 & 0.024 & 0.60 & 0.570 & 57 \\
-CT10, $\alpha = 0$   & Sierra/SM & 14.025 & 0.055 & 1.08 & 0.023 & 0.63 & 0.315 & 81 \\
-TET15-P1                       & Sierra/SM & 14.116 & 0.033 & 0.99 & 0.018 & 0.80 & 0.279 & 86 \\
-plain \code{TETRA15}           & Sierra/SM & 18.864 & 0.191 & 1.94 & 0.035 & 0.56 & 0.233 & 3 \\
+CT10, $\alpha = 0.1$        & 25.775 & 24.954 & 24.310 & 24.058 & 17.373 & 14.645 & 14.076 \\
+CT10, $\alpha = 0$          & 24.450 & 24.202 & 24.034 & 24.010 & 15.380 & 14.025 & 14.094 \\
+Sierra/SM TET15-P1          & 24.442 & 24.160 & 24.056 & ---    & 14.666 & 14.116 & 14.044 \\
+Carina TET15-P1             & 24.434 & 24.155 & ---    & ---    & 14.657 & ---    & ---    \\
+plain \code{TETRA15}        & 28.206 & 27.221 & 25.557 & ---    & 19.328 & 18.863 & ---    \\
 \bottomrule
 \end{tabular}
 \end{table}
 
-\paragraph{What the benchmark establishes so far.} On the coarsest mesh,
-TET15-P1 in two independent implementations gives the same force to
-$0.05\%$ and the same field statistics to the second digit, has the
-smallest element-to-element pressure jumps of the four elements, and takes
-the fewest linear iterations per solve; CT10 without
-stabilization gives its force within $0.6\%$ with twice the pressure
-jumps, and its stabilization raises both. The result of the benchmark, the
-change of the jump statistics under refinement from $h = a/4$ to $a/8$, is
-in progress. The definition of the problem, the drivers, the meshes and the
+\begin{table}[tbp]
+\centering
+\caption{Punch indentation: the element-to-element jump of the pressure at
+$t = 1$, normalized by the largest $|p|$ of the region; mean and 99th
+percentile over the faces of the region, with the 99th percentile in MPa
+(normalized value times the largest $|p|$) and the largest $|p|$ in MPa.
+Carina TET15-P1 agrees with Sierra/SM TET15-P1 to $0.001$ in the mean and
+$0.01$ in the 99th percentile at $h = a/2$ and $a/4$. Plain \code{TETRA15}:
+Carina, whose element value is the mean of the fourteen quadrature-point
+values; Sierra/SM writes one value per element and gives a largest $|p|$ of
+$64$ and $146$~MPa at $a/2$ and $a/4$.}
+\label{tab:punchjump}
+\small
+\begin{tabular}{ll rrrr}
+\toprule
+element & & $a/2$ & $a/4$ & $a/8$ & $a/16$ \\
+\midrule
+\multicolumn{6}{l}{Case A} \\
+CT10, $\alpha = 0.1$ & mean / p99         & 0.158 / 1.073 & 0.048 / 0.690 & 0.021 / 0.388 & 0.008 / 0.142 \\
+                     & p99, max $|p|$ (MPa) & 10.6, 9.9   & 14.0, 20.3    & 8.7, 22.4     & 3.7, 26.4 \\
+CT10, $\alpha = 0$   & mean / p99         & 0.115 / 0.776 & 0.044 / 0.648 & 0.019 / 0.370 & 0.006 / 0.105 \\
+                     & p99, max $|p|$ (MPa) & 4.6, 6.0    & 8.1, 12.5     & 5.0, 13.6     & 2.0, 19.2 \\
+TET15-P1             & mean / p99         & 0.065 / 0.505 & 0.025 / 0.253 & 0.010 / 0.117 & --- \\
+                     & p99, max $|p|$ (MPa) & 2.5, 4.9    & 1.9, 7.5      & 1.2, 10.4     & --- \\
+plain \code{TETRA15} & mean / p99         & 0.237 / 1.189 & 0.152 / 0.857 & 0.058 / 0.525 & --- \\
+                     & p99, max $|p|$ (MPa) & 603, 507    & 508, 594      & 635, 1210     & --- \\
+\midrule
+\multicolumn{6}{l}{Case B} \\
+CT10, $\alpha = 0.1$ & mean / p99         & 0.197 / 1.229 & 0.078 / 0.763 & 0.030 / 0.409 & --- \\
+CT10, $\alpha = 0$   & mean / p99         & 0.146 / 0.961 & 0.055 / 0.616 & 0.024 / 0.343 & --- \\
+TET15-P1             & mean / p99         & 0.074 / 0.504 & 0.033 / 0.210 & 0.016 / 0.129 & --- \\
+plain \code{TETRA15} & mean / p99         & 0.345 / 1.504 & 0.198 / 1.034 & --- & --- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{The two implementations.} With the same projected measure, the
+two implementations of TET15-P1 agree in force to $0.035\%$ (case~A) and
+$0.06\%$ (case~B) at $h = a/2$ and to $0.017\%$ at $a/4$, at every output time
+to $0.09\%$, and in the jump statistics and the axisymmetry measure to two or
+three digits. With $J - 1$ projected in Carina the difference was $0.25\%$
+and $0.35\%$ at $a/2$, $0.05\%$ at $a/4$ and $0.06\%$ at $a/8$: the measure
+changes the force at second order in the variation of $J$ within an element,
+largest on the coarsest mesh at the punch edge. The plain element agrees
+between the codes to $0.02\%$ at $a/2$ and $a/4$.
+
+\paragraph{Locking.} The plain fifteen-node tetrahedron is stiffer than
+TET15-P1 by $15.4\%$, $12.7\%$ and $6.2\%$ at $h = a/2$, $a/4$ and $a/8$ in
+case~A, and by $32\%$ and $34\%$ at $a/2$ and $a/4$ in case~B; the excess
+falls under refinement. Its pressure carries a mode that does not decay: the
+largest $|p|$ of the region rises from $507$ to $1210$~MPa between $a/2$ and
+$a/8$ in Carina, against about $10$~MPa for the projected elements, and the
+99th percentile of its jump, in MPa, grows from $508$ to $635$ between $a/4$
+and $a/8$. Its normalized jumps decrease only because the peak by which they
+are divided grows faster, which is the limitation of the normalization
+stated above.
+
+\paragraph{Pressure jumps of TET15-P1 and CT10.} TET15-P1 has the smallest
+jumps of the four elements at every level and in both cases: at $h = a/8$
+its mean jump is $0.52$ (case~A) and $0.67$ (case~B) of that of CT10 without
+stabilization, and its 99th percentile in MPa is $0.24$ and $0.27$ of it. In
+case~A its normalized 99th percentile falls by $2.0$ and $2.2$ per halving of
+$h$, first order from $h = a/2$ on; in MPa it falls by $1.3$ and $1.6$,
+because the largest $|p|$ rises as the punch edge is resolved ($4.9$, $7.5$,
+$10.4$~MPa). CT10 without stabilization falls by $1.20$, $1.75$ and $3.52$ per
+halving in the normalized 99th percentile, and in MPa rises from $a/2$ to
+$a/4$ and falls by $1.6$ and $2.5$ from $a/4$ to $a/8$ and from $a/8$ to
+$a/16$; its mean falls by $2.6$, $2.3$ and $3.1$. With the stabilization the
+normalized 99th percentile falls by $1.55$, $1.78$ and $2.73$, and in MPa by
+$0.76$, $1.61$ and $2.32$. Up to $h = a/8$ the decay of CT10 is
+pre-asymptotic, and from $a/8$ to $a/16$ it is faster than first order in
+both measures, with and without stabilization. In case~B the mean of TET15-P1 falls at first order ($2.3$,
+$2.0$) and its normalized 99th percentile by $2.4$ and then $1.6$, while
+that of CT10 without stabilization falls by $1.6$ and $1.8$. The equivalent
+plastic strain shows no mode in any element: its jump statistics are of the
+same size for all four elements and decay by $2.1$ to $3.6$ per halving.
+
+\paragraph{The stabilization of CT10.} The parameter $\alpha = 0.1$ raises
+the force of CT10 by $5.4\%$, $3.1\%$ and $1.1\%$ at $h = a/2$, $a/4$ and
+$a/8$ and $0.20\%$ at $a/16$ in case~A and by $13\%$, $4.4\%$ and $-0.1\%$ in
+case~B, and its
+normalized 99th percentile by $5$ to $38\%$, with the largest $|p|$ $1.6$ to
+$2.5$ times that without it. On this problem there is no oscillation in CT10
+for the stabilization to remove; it adds stiffness and pressure extremes.
+
+\paragraph{What the benchmark establishes, and what it does not.} The two
+implementations of TET15-P1 agree to the stopping tolerance of the nonlinear
+solve; TET15-P1 does not lock, carries the smallest pressure jumps of the
+elements compared, and its jumps decay under refinement from the coarsest
+level on. The plain element locks and carries a pressure mode that grows
+under refinement. CT10, with and without stabilization, does not show an
+element-to-element pressure mode that persists under refinement: on the
+finest level its jumps decay faster than first order. The soft modes of
+constant-pressure elements found in the linearized analysis of
+\cref{sec:plastic} carry a dilatation that varies within an element and
+averages to zero over it; the jump measure compares element averages and
+does not see such a mode (\cref{sec:punch}, the jump measure), so the
+benchmark neither confirms nor refutes them. A measure that resolves the
+pressure within an element (the quadrature-point values of TET15-P1 and the
+sub-tetrahedron values of CT10) is the measurement that would. TET15-P1 at
+$h = a/16$ and case~B at $a/16$ are running. Sierra/SM solves case~B at $a/16$
+only with difficulty for every element: its runs stall in the nonlinear
+iteration at $t = 0.04$ to $0.14$, and three solver settings are being
+tried. The definition of the problem, the drivers, the meshes and the
 extraction are in \code{benchmark/tet15-p1/punch}.
+
+\paragraph{Domain decomposition in Sierra/SM.} At $16$ ranks and more the
+default partition of the mesh, recursive inertial bisection, leaves single
+elements or small groups joined to the rest of their subdomain along an edge
+or at a node. The subdomain matrix of FETI-DP then has a zero-energy hinge
+rotation that its corner nodes may leave unconstrained. Sierra/SM computes
+the element tangents of TET15-P1, CT10 and \code{TETRA15} by finite
+differences, and the hinge pivot of that matrix is the difference error: for
+TET15-P1 between $10^{-13}$ and $10^{-12}$ of its largest entry, above the
+tolerance at which FETI-DP declares a mode null ($10^{-14}$) and too small to
+resolve, so the local solve returns a displacement of $10^{-4}$~m at an
+interface node and the first Newton step fails; for CT10 and \code{TETRA15}
+between $10^{-10}$ and $10^{-8}$, resolved as stiff and harmless. A partition
+into face-connected subdomains (multilevel Kernighan--Lin graph partitioning
+with face adjacency and the connected-domain option) removes the hinges for
+every element; with it the $16$-rank run of case~A at $h = a/4$ reproduces
+the $8$-rank run to $9.2\times10^{-6}$ in force. An element tangent in
+closed form does not remove the defect: in an unstressed hinged element it
+gives the hinge a pivot at round-off ($10^{-17}$ in a prototype on the
+hinged element of the $a/4$ partition), which FETI-DP detects, but under
+stress the hinge carries its physical initial-stress stiffness, small and
+negative in compression ($-6.4\times10^{-8}$ of the largest entry at a strain
+of $-2.4\times10^{-6}$), the same in every tangent. The connected partition
+is the remedy; the closed form would reduce the cost of the tangent, which
+the probe takes $30\%$, $17\%$ and $4$ to $8\%$ of the step time at
+$h = a/4$, $a/8$ and $a/16$, and costs no Newton iteration in the steady
+regime, where both codes take three per step.
 
 \section{Summary of the evidence and open measurements}
 \label{sec:verify}
@@ -3696,7 +3805,12 @@ decay for the constant-pressure pairs, CT10 with its
 averaged $J$ among them at $0.22$--$0.25$, $h^2$ decay for the
 Crouzeix--Raviart pair, and in a confined zone with a varying flow direction
 no spurious mode among the twenty softest of the Crouzeix--Raviart pair at
-$N = 5$ against five to nineteen for the constant-pressure elements.
+$N = 5$ against five to nineteen for the constant-pressure elements. In
+the nonlinear indentation benchmark (\cref{sec:punch}) the element-to-element
+pressure jumps of TET15-P1 are the smallest of the elements compared and
+decay under refinement, and those of CT10 decay as well, faster than first
+order on the finest level; that measurement compares element averages and
+does not resolve the modes above.
 
 \paragraph{No volumetric locking.} \cref{sec:assembled}: the discretely
 isochoric fraction $\dim\ker ~G / n_u$ is $0.61$--$0.63$ for the
@@ -3708,7 +3822,7 @@ clamped edge, where the quadratic tetrahedron without projection oscillates
 in sign inside every element.
 
 \paragraph{Accuracy in explicit dynamics.} \cref{sec:taylor}: on the
-Taylor bar the final radius is within $0.05\%$ of the converged value on
+Taylor bar the final radius is within $0.06\%$ of the converged value on
 $25\,029$ elements, against $0.09\%$ for CT10 on
 $1\,521\,212$, at $1/67$ of its core-seconds on the same machine; the
 constant-pressure variant is $2.1$ to $3.4\%$ from it.
@@ -3725,22 +3839,19 @@ nodal basis has a positive row-sum lumped mass that conserves the momentum
 of a rigid translation, and a Courant number of $0.145$ under HRZ lumping
 against $0.476$ for TET4.
 
-\paragraph{Open measurements.} Three remain. An unstructured mesh sequence
+\paragraph{Open measurements.} Four remain. An unstructured mesh sequence
 for the negative stability results, which are established here on the
-Freudenthal family only (\cref{rem:structured}). The smoothness of the
-equivalent plastic strain in problems with a plastic zone confined by
-elastic material, where CT10's soft mode is expected:
-\textcite{Foulk.etal:2021} report it under contact and on the Taylor bar, and
-their published examples contain no such problem. Three are planned: the
-frictionless indentation of a cylinder by a flat circular punch (the
-classical plasticity benchmark of Prandtl's slip-line solution, used since
-\textcite{Nagtegaal.etal:1974} as the test of locking in the fully plastic
-range), the large-rotation twist of a bar, and a weak shock in a material
-of high $\kappa/\mu$, measured with the
-implemented Simo--Hughes instance (\cref{rem:whichj2}) against the
-CT10 on the same meshes; Cook's membrane at the load of
-\cref{sec:cook} does not separate the elements on that quantity, and
-the Taylor bar runs of \cref{sec:taylor} did not write it. The comparison
+Freudenthal family only (\cref{rem:structured}). The finest level of
+the indentation benchmark of \cref{sec:punch}: TET15-P1 at $h = a/16$, and
+case~B at $a/16$ for every element, which Sierra/SM solves only with
+difficulty. A measurement of the pressure within each element on that
+benchmark, which alone can show the soft modes of constant-pressure elements
+found in the linearized analysis: their dilatation varies within an element
+and averages to zero, and the element-to-element jumps measured so far,
+which show no persistent mode in CT10 up to $h = a/16$ in case~A, do not
+resolve it. The large-rotation twist of a bar and a weak shock in a material
+of high $\kappa/\mu$, measured with the implemented Simo--Hughes instance
+(\cref{rem:whichj2}) against CT10 on the same meshes. The comparison
 at equal accuracy against CT10 has been made on one
 problem, the Taylor bar (\cref{sec:taylor}); a problem that the
 quadratic element does not resolve on a coarser mesh would give a
@@ -3791,7 +3902,7 @@ implicit integrator the factor does not apply.
 
 \paragraph{The material.} The element places no requirement on the
 material: the split form of \cref{sec:algorithm} calls it through the
-split of \cref{sec:matreq}, which of the seven material models of
+split of \cref{sec:splitform}, which of the seven material models of
 \cref{tab:split} five have, and the general form of
 \cref{sec:general} calls any material at the modified deformation gradient
 \eqref{eq:Ftilde}, at $1.36$ to $1.60$ times the split form's time per
@@ -3818,8 +3929,10 @@ CT10 and variational-multiscale methods carry; together
 with the measurements that support it, of the dilatation of the soft modes
 under a plastic tangent (\cref{sec:plastic}), of the inf-sup constant on
 deformed configurations (\cref{sec:deformed}), and of the nonlinear
-response (\cref{sec:cook,sec:taylor}). The evidence is that of \cref{sec:results,sec:cook,sec:taylor}; the smoothness of the equivalent plastic strain is the
-open measurement of \cref{sec:verify}. Hybrid high-order methods, with
+response (\cref{sec:cook}, \cref{sec:taylor}, \cref{sec:punch}). The
+evidence is that of \cref{sec:results}, \cref{sec:cook},
+\cref{sec:taylor} and \cref{sec:punch}; the open measurements are those of
+\cref{sec:verify}. Hybrid high-order methods, with
 unknowns on element faces and element interiors coupled only through the
 faces, are locking-free and eliminate their interior unknowns element by
 element, and exist for small-deformation plasticity

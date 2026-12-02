@@ -213,7 +213,7 @@ Configured under `solver.linear solver`.
 
 | `type` | Aliases | CPU | GPU | Description |
 |---|---|---|---|---|
-| `direct` | — | yes | **no** | Sparse LU. Robust, no tuning. |
+| `direct` | — | yes | **no** | Sparse supernodal Cholesky (CHOLMOD); sparse LU when the tangent is not symmetric positive definite. No tuning. |
 | `iterative` | `cg`, `krylov`, `minres`, `conjugate gradient` | yes | yes | Conjugate gradient. All aliases produce CG — the stiffness is SPD. |
 | `lbfgs` | — | yes | yes | L-BFGS quasi-Newton. Matrix-free. |
 | `none` | — | yes | yes | No linear solve; for NLCG / steepest descent. |
@@ -224,19 +224,44 @@ Selecting `direct` on a GPU backend is a hard error:
 solver.linear_solver.type = "direct" is CPU-only.
 ```
 
+The direct solver factors the assembled tangent by sparse supernodal Cholesky
+(CHOLMOD) when the tangent is symmetric to a relative tolerance of 1e-10 in the infinity
+norm. The factor is allocated once and refactored in place at every Newton
+iteration, since the sparsity pattern does not change. If a factorization
+finds the tangent not positive definite (buckling, softening, an inverted
+element), the solver logs "Tangent lost positive definiteness; switching to
+LU." and uses sparse LU for the rest of the run. A tangent that fails the
+symmetry test goes to LU from the start. At 530k degrees of freedom and
+40.2M nonzeros on 24 threads, one Cholesky factorization takes 6.7 s and
+retains a 6.8 GB factor; LU takes 37.8 s. The factor grows with the number of
+unknowns n at a rate of about n^{4/3} on three-dimensional meshes.
+
 ### Iterative keys
 
 | Key | Default | Description |
 |---|---|---|
 | `maximum iterations` | `1000` | CG iteration cap. |
-| `tolerance` | `1e-8` | Relative residual tolerance. |
+| `relative tolerance` | `1e-8` | Relative residual tolerance, in (0, 1). `tolerance` is an alias; giving both is an error. |
+| `absolute tolerance` | 0.1 × the Newton `absolute residual` | Tolerance on the Euclidean norm of the linear residual ‖K ΔU − R‖, in the units of the Newton residual; 0 disables it. Without an `absolute residual` test in the termination, the default is 0. |
 | `preconditioner` | none | See [Preconditioners](#Preconditioners). |
 | `forcing term` | `fixed` | Per-iteration tolerance for inexact Newton. See [below](#Inexact-Newton-forcing-terms). |
 | `assembled` | CPU `true`, GPU `false` | Assembled matrix vs matrix-free operator. |
 
+A solve stops when either test is met: the relative test on the residual of
+the preconditioned system against its initial value, or the absolute test on
+‖K ΔU − R‖. The absolute test matters near the end of a Newton solve, where
+the right-hand side R is already small: a relative reduction of 1e-8 of a
+small R asks for a residual below the rounding error of the matrix product,
+which conjugate gradients cannot reach, and the solve runs to `maximum
+iterations`. On the punch benchmark at h = a/16 one solve in three did so
+before the absolute test existed (proxima, 2026-10-16). The default of one
+tenth of the Newton tolerance cannot keep Newton from converging, since a
+linear residual below it changes the next nonlinear residual by less than
+that tenth.
+
 ### Inexact Newton forcing terms
 
-By default every Newton iteration solves its linear system to `tolerance`. That
+By default every Newton iteration solves its linear system to `relative tolerance`. That
 is more accuracy than the early iterations can use: the Newton step they produce
 is about to be discarded by the next correction. On a 530k-DOF Newmark run, CG
 spent 181, 205 and 193 iterations on the three solves of a step while ‖R‖ fell
@@ -442,6 +467,19 @@ nullspace degrades badly once the body rotates substantially. And the
 hierarchy setup is expensive (seconds at 500k DOF), so it is **lagged**: built
 once, then rebuilt only when the effective-mass coefficient changes (a Δt
 change) or when CG iteration growth flags it as stale.
+
+The damping of the fine-level Jacobi smoother, ω = 4/(3 λ_max) with λ_max
+the largest eigenvalue of D⁻¹K, is not lagged with the hierarchy: on the
+matrix-free path λ_max is re-estimated before every solve (ten power
+iterations from the previous eigenvector estimate), because the diagonal and
+the smoothing action are those of the current tangent.  With the bound of the
+hierarchy build, the punch at h = a/4 in case B (κ/μ = 10⁴, perfect
+plasticity) had λ_max = 4.2–4.6 against a stored 2.64 at its first plastic
+steps; ω λ_max exceeded 2, the smoother amplified the highest modes, and
+rᵀM⁻¹r < 0 in 46–60% of the CG solves.  If a preconditioner is nevertheless
+not positive for a residual, the CG solve logs rᵀz, rᵀr, rᵀKr and rᵀK′r
+(K′ the operator of the V-cycle) and continues from its iterate with the
+diagonal preconditioner.
 
 ### AMG keys
 

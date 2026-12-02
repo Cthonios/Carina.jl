@@ -1,3 +1,9 @@
+# Carina: Copyright 2026 National Technology & Engineering Solutions of
+# Sandia, LLC (NTESS). Under the terms of Contract DE-NA0003525 with NTESS,
+# the U.S. Government retains certain rights in this software. This software
+# is released under the BSD license detailed in the file LICENSE.md in the
+# top-level Carina.jl directory.
+
 # YAML-driven simulation factory and time loop.
 #
 # Entry point: Carina.run(input_file)
@@ -204,7 +210,7 @@ function create_simulation(dict::Dict{String,Any}, basedir::String="";
     end
 
     dbcs = _parse_dirichlet_bcs(dict)
-    nbcs, point_load_entries = _parse_neumann_bcs(dict)
+    nbcs, point_source_bcs = _parse_neumann_bcs(dict)
     bfs  = _parse_body_forces(dict)
 
     t0, tf, dt, times = _parse_times(dict)
@@ -237,19 +243,16 @@ function create_simulation(dict::Dict{String,Any}, basedir::String="";
 
     p_cpu = @carina_phase "Building parameters" FEC.create_parameters(
         mesh, asm_cpu, physics, props;
-        dirichlet_bcs = dbcs,
-        neumann_bcs   = nbcs,
-        sources       = bfs,
-        times         = times,
+        dirichlet_bcs    = dbcs,
+        neumann_bcs      = nbcs,
+        point_source_bcs = point_source_bcs,
+        sources          = bfs,
+        times            = times,
     )
     n_dofs = length(asm_cpu.dof)
     n_free = length(asm_cpu.dof.unknown_dofs)
     _carina_logf(0, :setup, "DOFs:    %d total, %d free, %d constrained",
                  n_dofs, n_free, n_dofs - n_free)
-
-    # Build point loads (Neumann BCs on node sets) — needs finalized dof
-    _init_point_loads!(_build_point_loads(point_load_entries, mesh, asm_cpu.dof),
-                       p_cpu.coords.data)
 
     output_spec = _parse_output_spec(dict)
     is_dynamic  = _is_dynamic_integrator(dict)

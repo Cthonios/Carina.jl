@@ -1,3 +1,9 @@
+# Carina: Copyright 2026 National Technology & Engineering Solutions of
+# Sandia, LLC (NTESS). Under the terms of Contract DE-NA0003525 with NTESS,
+# the U.S. Government retains certain rights in this software. This software
+# is released under the BSD license detailed in the file LICENSE.md in the
+# top-level Carina.jl directory.
+
 # Linear solver implementations for Carina.
 #
 # Contains all linear solve dispatch, preconditioner helpers, Krylov setup,
@@ -77,13 +83,34 @@ end
 const _SYM_TOL = 1e-10
 
 # Reinterpret a symmetric CSC matrix's arrays as CSR, without transposing.
-function _symmetric_csc_as_csr(backend, K::SparseArrays.SparseMatrixCSC)
+# The assembled tangent keeps its sparsity pattern for the whole run, so the
+# Int32 index arrays of the CSR view are built once per pattern and only the
+# values are copied at each Newton iteration (the conversion took 2 s per
+# solve at 3.6 M unknowns).
+const _csr_view_cache = Ref{Any}(nothing)
+
+function _symmetric_csc_as_csr(backend::KA.CPU, K::SparseArrays.SparseMatrixCSC)
+    c = _csr_view_cache[]
+    if c !== nothing && c.n == size(K, 1) && length(c.colval) == length(K.rowval) &&
+       c.colptr_ref === K.colptr && c.rowval_ref === K.rowval
+        _par_copyto!(c.csr.nzval, K.nzval)
+        return c.csr
+    end
+    csr = _symmetric_csc_as_csr_new(backend, K)
+    _csr_view_cache[] = (n = size(K, 1), colval = csr.colval, colptr_ref = K.colptr,
+                         rowval_ref = K.rowval, csr = csr)
+    return csr
+end
+_symmetric_csc_as_csr(backend, K::SparseArrays.SparseMatrixCSC) =
+    _symmetric_csc_as_csr_new(backend, K)
+
+function _symmetric_csc_as_csr_new(backend, K::SparseArrays.SparseMatrixCSC)
     rowptr = KA.allocate(backend, Int32, length(K.colptr))
     colval = KA.allocate(backend, Int32, length(K.rowval))
     nzval  = KA.allocate(backend, Float64, length(K.nzval))
-    copyto!(rowptr, Int32.(K.colptr))
-    copyto!(colval, Int32.(K.rowval))
-    copyto!(nzval, K.nzval)
+    _par_copyto!(rowptr, Int32.(K.colptr))
+    _par_copyto!(colval, Int32.(K.rowval))
+    _par_copyto!(nzval, K.nzval)
     return DeviceCSR(size(K, 1), size(K, 2), rowptr, colval, nzval)
 end
 
@@ -207,10 +234,10 @@ end
 function _cpu_amg_vcycle(A::SparseArrays.SparseMatrixCSC, B::Matrix{Float64})
     backend = KA.CPU()
     ml = _sa_hierarchy_lowmem(A, B)
-    dinv = 1.0 ./ Vector(diag(A))
+    dinv = _par_copyto!(Vector{Float64}(undef, size(A, 1)), 1.0 ./ Vector(diag(A)))
     any(!isfinite, dinv) && error("Zero diagonal in the fine AMG operator.")
     h = DeviceAMGHierarchy(backend, ml, dinv, _host_lambda_max(A, dinv))
-    return _CPUAMGVCycle(h, _symmetric_csc_as_csr(backend, A))
+    return _CPUAMGVCycle(h, _symmetric_csc_as_csr_new(backend, A))
 end
 
 function LinearAlgebra.ldiv!(y::AbstractVector, P::_CPUAMGVCycle, v::AbstractVector)
@@ -274,7 +301,7 @@ function _compute_gpu_amg_precond(asm_cpu, template, smoother::Symbol = :jacobi,
     return GPUAMGPreconditioner(collect(asm_cpu.dof.unknown_dofs),
                                 inv_d, nothing, 1.0, -1.0, 0, false, 0,
                                 smoother, nothing, nothing, blk_cols,
-                                compressible, nothing)
+                                compressible, nothing, nothing, nothing)
 end
 
 # --------------------------------------------------------------------------- #
@@ -315,7 +342,7 @@ function _compressible_lame_entries(p_cpu)
     pf = p_cpu.properties
     entries = Tuple{Int, Float64}[]
     for (b, (iλ, iμ)) in enumerate(_compressible_lame_indices(p_cpu))
-        ne = pf.isblockconstant[b] == FEC.PROPS_CONST ? 1 : pf.nelems[b]
+        ne = pf.isblockconstant[b] == FEC.PROPS_CONST ? 1 : FEC.num_elements(pf, b)
         for e in 1:ne
             pv = FEC.properties(pf, e, b)
             push!(entries, (pv.start + iλ - 1, pv[iμ] / 3))
@@ -452,6 +479,59 @@ function _update_gpu_amg_precond_qs!(precond::GPUAMGPreconditioner, asm, U, p)
     return nothing
 end
 _update_gpu_amg_precond_qs!(::Preconditioner, args...) = nothing
+
+# The fine-level bound λ_max(D⁻¹K') of the V-cycle's damped Jacobi smoother,
+# ω = 4/(3 λ_max), re-estimated before every matrix-free solve.  The bound of
+# the hierarchy build is that of the tangent at the build, and the hierarchy
+# is kept while the tangent changes; the diagonal and the smoothing action
+# are those of the current tangent.  On the punch (case B, a/4, step 10) the
+# bound of the build was 2.64 against 4.23-4.57 for the current tangent:
+# ω λ_max = 2.1-2.3 > 2, so the smoother amplified the highest modes and the
+# V-cycle was not positive (rᵀM⁻¹r < 0 in 46-60% of the solves).  The
+# estimate is ten power iterations from the previous eigenvector estimate,
+# with the 1.1 factor of the build's estimate.
+const _FINE_LMAX_ITERS = 10
+
+_refresh_fine_lmax!(::Preconditioner) = nothing
+function _refresh_fine_lmax!(precond::GPUAMGPreconditioner)
+    h = precond.hierarchy
+    S = precond.smooth_op
+    (h === nothing || S === nothing) && return nothing
+    if precond.lmax_vecs === nothing
+        n = length(precond.inv_diag)
+        v = similar(precond.inv_diag)
+        copyto!(v, sin.(1.0:n))     # not smooth, so not close to a low mode
+        precond.lmax_vecs = (v, similar(v), similar(v))
+    end
+    v, w, y = precond.lmax_vecs
+    λ = 0.0
+    v ./= norm(v)
+    for _ in 1:_FINE_LMAX_ITERS
+        S(w, v)
+        _apply_fine_dinv!(y, w, precond, h)
+        λ = norm(y)
+        λ == 0.0 && return nothing
+        @. v = y / λ
+    end
+    lmax = 1.1 * λ
+    abs(lmax - h.lmax1) > 0.05 * h.lmax1 && _carina_logf(8, :solve,
+        "    AMG fine-level bound λ_max(D⁻¹K'): %.3f → %.3f", h.lmax1, lmax)
+    precond.lmax_fine = lmax
+    precond.hierarchy = _with_lmax1(h, lmax)
+    return nothing
+end
+
+# y = D⁻¹w for the fine smoother: the pointwise or the nodal-block inverse.
+function _apply_fine_dinv!(y, w, precond::GPUAMGPreconditioner, h)
+    if h.blk_inv1 === nothing
+        @. y = precond.inv_diag * w
+    else
+        fill!(y, 0.0)
+        _block_jacobi_kernel!(KA.get_backend(y))(y, w, h.blk_inv1, h.blk_dof1, 1.0;
+                                                 ndrange = size(h.blk_dof1, 2))
+    end
+    return y
+end
 
 function _update_gpu_amg_precond_eff!(precond::GPUAMGPreconditioner, asm, U,
                                       c_M, p)
@@ -786,10 +866,12 @@ _setup_linear_ops(ig, ::NoLinearSolver,     p)  = nothing
 # may be the reduced-precision action.  Everything else takes the exact one.
 _mf_precond_op(::NoPreconditioner, n, matvec!, smooth!)          = nothing
 _mf_precond_op(p::JacobiPreconditioner, n, matvec!, smooth!)     = _jacobi_precond_op(p, n)
-_mf_precond_op(p::GPUAMGPreconditioner, n, matvec!, smooth!) =
-    LinearOperator(Float64, n, n, true, true,
+function _mf_precond_op(p::GPUAMGPreconditioner, n, matvec!, smooth!)
+    p.smooth_op = smooth!
+    return LinearOperator(Float64, n, n, true, true,
         (y, v) -> (_amg_vcycle!(y, v, p.hierarchy, smooth!,
                                 KA.get_backend(p.inv_diag)); y))
+end
 _mf_precond_op(p::ChebyshevPreconditioner, n, matvec!, smooth!)  =
     _chebyshev_precond_op(p, n, matvec!; inv_sqrt_d=p.work3)
 
@@ -924,9 +1006,29 @@ end
 # plain dot costs nothing extra there.  The rest of the CG loop is identical,
 # so CPU runs exercise the same block structure and device-scalar updates.
 function _device_dot!(out, partials, x, y, ::KA.CPU)
-    out[1] = dot(x, y)
+    out[1] = _par_dot(x, y)
     return out
 end
+
+# Dot product in static blocks, one per thread, summed in block order (the
+# same result for the same thread count).
+function _par_dot(x::Vector{Float64}, y::Vector{Float64})
+    n = length(x)
+    nt = Threads.nthreads()
+    (nt == 1 || n < 1 << 16) && return dot(x, y)
+    part = zeros(nt)
+    Threads.@threads :static for k in 1:nt
+        lo = div((k - 1) * n, nt) + 1
+        hi = div(k * n, nt)
+        acc = 0.0
+        @inbounds @simd for i in lo:hi
+            acc += x[i] * y[i]
+        end
+        part[k] = acc
+    end
+    return sum(part)
+end
+_par_dot(x, y) = dot(x, y)
 
 struct _DeviceCGWorkspace{V}
     x        ::V
@@ -960,31 +1062,116 @@ end
 _apply_precond!(z, ::Nothing, r) = copyto!(z, r)
 _apply_precond!(z, M_op, r)      = mul!(z, M_op, r)
 
+# The diagonal preconditioner a CG solve falls back to when its own is not
+# positive; `inv_d === nothing` is none.
+struct _DiagPrecond{V}
+    inv_d::V
+end
+_apply_precond!(z, P::_DiagPrecond{Nothing}, r) = copyto!(z, r)
+_apply_precond!(z, P::_DiagPrecond, r)          = (@. z = P.inv_d * r; z)
+
 # One device-to-host read of a 1-element array (the only synchronization the
 # CG loop performs, once per _CG_CHECK_EVERY iterations).
 _cg_scalar(a) = Array(a)[1]
 
-function _device_pcg!(ΔU, A_op, R, M_op, rtol, itmax)
+# The fallback and the report of a CG solve whose preconditioner is not
+# positive for its residual.  The report gives rᵀz, rᵀr, rᵀKr (K the Krylov
+# operator) and, for the AMG V-cycle, rᵀK'r (K' its smoothing operator).  A
+# negative rᵀKr is an indefinite tangent; a negative rᵀK'r, an indefinite
+# operator of the preconditioner; both positive, a V-cycle that is not
+# positive although its operator is.
+_cg_fallback(::Preconditioner)          = nothing
+_cg_fallback(p::GPUAMGPreconditioner)   = p.inv_diag
+_cg_smooth_op(::Preconditioner)         = nothing
+_cg_smooth_op(p::GPUAMGPreconditioner)  = p.smooth_op
+
+function _cg_breakdown_report(precond, A_op)
+    return function (r, z, rz, rr)
+        w = similar(r)
+        mul!(w, A_op, r)
+        rKr = dot(r, w)
+        S = _cg_smooth_op(precond)
+        rKpr = S === nothing ? NaN : (S(w, r); dot(r, w))
+        _carina_logf(4, :solve,
+            "    CG: preconditioner not positive: r'z = %.3e, r'r = %.3e, r'Kr = %.3e, " *
+            "r'K'r = %.3e; diagonal preconditioner for this solve", rz, rr, rKr, rKpr)
+    end
+end
+
+# Stops when the preconditioned residual has fallen by `rtol` relative to its
+# initial value, or when the Euclidean norm of the residual is at most `atol`
+# (checked at the same synchronization points, one more dot product each).
+#
+# If the preconditioner is not positive for a residual (rᵀM⁻¹r ≤ 0, at the
+# start or at a convergence check), `report(r, z, rᵀz, rᵀr)` is called and
+# the solve restarts from its current iterate with the diagonal preconditioner
+# `fallback` (a vector of positive inverse diagonal entries, or `nothing` for
+# none).
+#
+# rᵀM⁻¹r ≤ 0 for r ≠ 0 makes CG with M undefined.  Before 2026-10-18 the solve
+# returned ΔU = 0 when it held at the start, and reported convergence when it
+# held at a check (ρ ≤ tol² holds for ρ < 0); either left Newton at the same
+# state until its iteration limit (46-60% of the solves on the punch, case B).
+function _device_pcg!(ΔU, A_op, R, M_op, rtol, itmax; atol::Real = 0.0,
+                      fallback = nothing, report = nothing)
     ws = _device_cg_workspace(R)
     backend = KA.get_backend(R)
-    (; x, r, z, p, Ap, ρ, ρ_prev, pAp, α, β, partials) = ws
+    (; x, r, α, partials) = ws
 
     fill!(x, zero(eltype(x)))
     copyto!(r, R)
+    if atol > 0
+        _device_dot!(α, partials, r, r, backend)
+        if sqrt(max(_cg_scalar(α), 0.0)) <= atol
+            copyto!(ΔU, x)
+            return 0, 0.0, true
+        end
+    end
+    iters, ρ_h, status = _pcg_run!(ws, A_op, R, M_op, rtol, itmax, atol, backend, false)
+    if status === :breakdown
+        _device_dot!(α, partials, r, r, backend)
+        report === nothing || report(r, ws.z, ρ_h, _cg_scalar(α))
+        it2, ρ_h, status = _pcg_run!(ws, A_op, R, _DiagPrecond(fallback), rtol,
+                                     itmax - iters, atol, backend, true)
+        iters += it2
+    end
+    copyto!(ΔU, x)
+    return iters, sqrt(max(ρ_h, 0.0)), status === :converged
+end
+
+# The CG iteration of `_device_pcg!` from the iterate in `ws.x` (zero, or the
+# iterate at a breakdown when `restart`), with the tolerance relative to
+# RᵀM⁻¹R.  Returns (iterations, ρ, status), status :converged, :stalled (the
+# iteration limit, or a residual that is not finite) or :breakdown (ρ ≤ 0 for
+# a residual that is not zero).
+function _pcg_run!(ws, A_op, R, M_op, rtol, itmax, atol, backend, restart::Bool)
+    (; x, r, z, p, Ap, ρ, ρ_prev, pAp, α, β, partials) = ws
+    ρR = 0.0
+    if restart
+        _apply_precond!(z, M_op, R)
+        _device_dot!(ρ, partials, R, z, backend)
+        ρR = _cg_scalar(ρ)
+        mul!(Ap, A_op, x)
+        @. r = R - Ap
+    end
     _apply_precond!(z, M_op, r)
-    copyto!(p, z)
     _device_dot!(ρ, partials, r, z, backend)
     ρ0 = _cg_scalar(ρ)
+    restart || (ρR = ρ0)
     if !isfinite(ρ0) || ρ0 <= 0.0
-        # Zero RHS (already solved) or a poisoned residual; nothing to iterate.
-        copyto!(ΔU, x)
-        return 0, sqrt(abs(ρ0)), ρ0 == 0.0
+        _device_dot!(α, partials, r, r, backend)
+        rr = _cg_scalar(α)
+        # Zero residual (already solved) or a poisoned one: nothing to iterate.
+        rr == 0.0 && return 0, 0.0, :converged
+        isfinite(rr) || return 0, ρ0, :stalled
+        return 0, ρ0, :breakdown
     end
-    tol2 = (rtol * sqrt(ρ0))^2
+    copyto!(p, z)
+    tol2 = (rtol * sqrt(ρR))^2
+    ρ0 <= tol2 && return 0, ρ0, :converged
 
-    iters     = 0
-    converged = false
-    ρ_h       = ρ0
+    iters = 0
+    ρ_h   = ρ0
     # Block size adapts to the measured convergence rate.  A fixed block
     # overruns by up to blk − 1 iterations past convergence, which costs little
     # for Jacobi (many inexpensive iterations) but measurably wasteful for
@@ -1014,11 +1201,13 @@ function _device_pcg!(ΔU, A_op, R, M_op, rtol, itmax)
         end
         ρ_before = ρ_h
         ρ_h = _cg_scalar(ρ)
-        if ρ_h <= tol2
-            converged = true
-            break
+        isfinite(ρ_h) || return iters, ρ_h, :stalled
+        ρ_h < 0.0 && return iters, ρ_h, :breakdown
+        ρ_h <= tol2 && return iters, ρ_h, :converged
+        if atol > 0
+            _device_dot!(α, partials, r, r, backend)
+            sqrt(max(_cg_scalar(α), 0.0)) <= atol && return iters, ρ_h, :converged
         end
-        isfinite(ρ_h) || break
         θ = (ρ_h / ρ_before)^(1 / blk_run)
         if isfinite(θ) && 0.0 < θ < 1.0
             m = log(tol2 / ρ_h) / log(θ)
@@ -1027,8 +1216,7 @@ function _device_pcg!(ΔU, A_op, R, M_op, rtol, itmax)
             blk = _CG_CHECK_EVERY
         end
     end
-    copyto!(ΔU, x)
-    return iters, sqrt(max(ρ_h, 0.0)), converged
+    return iters, ρ_h, :stalled
 end
 
 # --------------------------------------------------------------------------- #
@@ -1253,6 +1441,10 @@ end
 _precond_reads_matrix(::Preconditioner)             = true
 _precond_reads_matrix(::NoPreconditioner)           = false
 _precond_reads_matrix(::JacobiPreconditioner)       = false
+# The AMG hierarchy symmetrizes the matrix itself, and only when it is
+# rebuilt; symmetrizing and converting it at every Newton iteration took 30 s
+# of single-threaded work per solve at 3.6 M unknowns.
+_precond_reads_matrix(::AMGPreconditioner)          = false
 
 function _build_precond_op(::NoPreconditioner, K_sparse, n, x_cur)
     return nothing
@@ -1274,7 +1466,7 @@ end
 # the build (P === nothing || rebuild) makes the per-Newton calls inexpensive;
 # c_M = 0 since there is no mass term in the quasi-static tangent.
 function _build_precond_op(precond::AMGPreconditioner, K_sparse, n, x_cur)
-    _update_amg_precond_assembled!(precond, sparse(K_sparse), 0.0, x_cur)
+    _update_amg_precond_assembled!(precond, K_sparse, 0.0, x_cur)
     P = precond.P
     return LinearOperator(Float64, n, n, true, true,
         (y, v) -> ldiv!(y, P, v))
@@ -1340,8 +1532,7 @@ function _linear_solve!(ls::KrylovLinearSolver, ig::QuasiStaticIntegrator, p, op
                    (ls.precond.P === nothing || ls.precond.rebuild)
                     K_sparse = _with_compressible_properties(p) do
                         FEC.assemble_stiffness!(asm, FEC.stiffness, U, p)
-                        Kp = FEC.stiffness(asm)
-                        Symmetric(sparse((Kp + Kp') / 2), :L)
+                        copy(FEC.stiffness(asm))   # symmetrized at the hierarchy build
                     end
                     FEC.assemble_stiffness!(asm, FEC.stiffness, U, p)
                 end
@@ -1353,20 +1544,35 @@ function _linear_solve!(ls::KrylovLinearSolver, ig::QuasiStaticIntegrator, p, op
             else
                 M_op_asm = _precond_op_cache[]
             end
-            if M_op_asm === nothing
-                Krylov.krylov_solve!(ls.workspace, A_op, R;
-                                     atol=0.0, rtol=ls.rtol_eff, itmax=ls.itmax, history=true)
+            # The absolute test is on the Euclidean norm of the residual,
+            # which Krylov.jl's own `atol` (on the preconditioned norm) is not;
+            # it runs as a callback on the unpreconditioned residual `r`.
+            abs_met = Ref(false)
+            cb = ws -> (ls.atol > 0 && (abs_met[] = norm(ws.r) <= ls.atol))
+            if ls.atol > 0 && norm(R) <= ls.atol
+                fill!(ΔU, zero(eltype(ΔU)))
+                r_cg, niter, solved = 0.0, 0, true
             else
-                Krylov.krylov_solve!(ls.workspace, A_op, R;
-                                     M=M_op_asm, atol=0.0, rtol=ls.rtol_eff, itmax=ls.itmax, history=true)
+                if M_op_asm === nothing
+                    Krylov.krylov_solve!(ls.workspace, A_op, R; atol=0.0, rtol=ls.rtol_eff,
+                                         itmax=ls.itmax, history=true, callback=cb)
+                else
+                    Krylov.krylov_solve!(ls.workspace, A_op, R; M=M_op_asm, atol=0.0,
+                                         rtol=ls.rtol_eff, itmax=ls.itmax, history=true,
+                                         callback=cb)
+                end
+                copyto!(ΔU, Krylov.solution(ls.workspace))
+                res    = ls.workspace.stats.residuals
+                r_cg   = isempty(res) ? NaN : res[end]
+                niter  = ls.workspace.stats.niter
+                solved = ls.workspace.stats.solved || abs_met[]
             end
-            copyto!(ΔU, Krylov.solution(ls.workspace))
-            res    = ls.workspace.stats.residuals
-            r_cg   = isempty(res) ? NaN : res[end]
-            niter  = ls.workspace.stats.niter
-            solved = ls.workspace.stats.solved
         else
-            niter, r_cg, solved = _device_pcg!(ΔU, K_op, R, M_op, ls.rtol_eff, ls.itmax)
+            _refresh_fine_lmax!(ls.precond)
+            niter, r_cg, solved = _device_pcg!(ΔU, K_op, R, M_op, ls.rtol_eff, ls.itmax;
+                                               atol = ls.atol,
+                                               fallback = _cg_fallback(ls.precond),
+                                               report = _cg_breakdown_report(ls.precond, K_op))
         end
     end
     # Feed the iteration count back to the AMG staleness detector so a hierarchy
@@ -1417,16 +1623,16 @@ function _linear_solve!(ls::KrylovLinearSolver, ig::NewmarkIntegrator, p, ops)
                         F_ic = _factorization_cache[]
                     end
                     ΔU_vec, cg_hist = IterativeSolvers.cg(K_eff_sparse, R;
-                        Pl=F_ic, abstol=0.0, reltol=ls.rtol_eff, log=true)
+                        Pl=F_ic, abstol=ls.atol, reltol=ls.rtol_eff, log=true)
                 elseif ls.precond isa AMGPreconditioner
                     ΔU_vec, cg_hist = IterativeSolvers.cg(A_op, R;
-                        Pl=ls.precond.P, abstol=0.0, reltol=ls.rtol_eff,
+                        Pl=ls.precond.P, abstol=ls.atol, reltol=ls.rtol_eff,
                         maxiter=ls.itmax, log=true)
                     _amg_track_iters!(ls.precond,
                         _tracked_iters(ls, length(cg_hist.data[:resnorm])))
                 else
                     ΔU_vec, cg_hist = IterativeSolvers.cg(A_op, R;
-                        abstol=0.0, reltol=ls.rtol_eff, log=true)
+                        abstol=ls.atol, reltol=ls.rtol_eff, log=true)
                 end
                 _carina_logf(8, :solve, "    CG: %d iters : |r|_CG = %.2e : %s",
                     length(cg_hist.data[:resnorm]),
@@ -1434,8 +1640,12 @@ function _linear_solve!(ls::KrylovLinearSolver, ig::NewmarkIntegrator, p, ops)
                     _cg_status_str(cg_hist.isconverged))
                 copyto!(ΔU, ΔU_vec)
             else
+                _refresh_fine_lmax!(ls.precond)
                 niter, r_cg, solved = _device_pcg!(ΔU, K_eff_op, R, M_op_mf,
-                                                   ls.rtol_eff, ls.itmax)
+                                                   ls.rtol_eff, ls.itmax; atol = ls.atol,
+                                                   fallback = _cg_fallback(ls.precond),
+                                                   report = _cg_breakdown_report(ls.precond,
+                                                                                 K_eff_op))
                 _amg_track_iters!(ls.precond, _tracked_iters(ls, niter))
                 _carina_logf(8, :solve, "    CG: %d iters : |r|_CG = %.2e : %s",
                              niter, r_cg, _cg_status_str(solved))
@@ -1491,9 +1701,9 @@ function _lbfgs_trial_rhs!(ig::QuasiStaticIntegrator, ls, step, p)
     FEC.assemble_vector!(asm, FEC.residual, ls.q, p)
     FEC.assemble_vector_neumann_bc!(asm, ls.q, p)
     FEC.assemble_vector_source!(asm, ls.q, p)
+    FEC.update_field_bcs!(asm.residual_storage, p.point_source_bcs)
     R_int_trial = FEC.residual(asm)
     @. ig.R_eff = -R_int_trial
-    _apply_point_loads!(ig.R_eff, FEC.current_time(p.times))
 end
 
 function _lbfgs_trial_rhs!(ig::NewmarkIntegrator, ls, step, p)
@@ -1505,7 +1715,7 @@ function _lbfgs_trial_rhs!(ig::NewmarkIntegrator, ls, step, p)
     FEC.assemble_vector!(ig.asm, FEC.residual, ls.q, p)
     FEC.assemble_vector_neumann_bc!(ig.asm, ls.q, p)
     FEC.assemble_vector_source!(ig.asm, ls.q, p)
+    FEC.update_field_bcs!(ig.asm.residual_storage, p.point_source_bcs)
     R_int_trial = FEC.residual(ig.asm)
     @. ig.R_eff = -((1 + α_hht) * R_int_trial + c_M * (ls.M_dU + step * ls.M_d) - α_hht * ig.F_int_n)
-    _apply_point_loads!(ig.R_eff, FEC.current_time(p.times))
 end

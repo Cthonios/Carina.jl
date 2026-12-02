@@ -1,3 +1,9 @@
+# Carina: Copyright 2026 National Technology & Engineering Solutions of
+# Sandia, LLC (NTESS). Under the terms of Contract DE-NA0003525 with NTESS,
+# the U.S. Government retains certain rights in this software. This software
+# is released under the BSD license detailed in the file LICENSE.md in the
+# top-level Carina.jl directory.
+
 # Exodus output helpers for Carina simulations.
 #
 # Responsibilities:
@@ -232,8 +238,8 @@ function _write_recovered_fields!(sim, step)
     for (b, (block_physics, ref_fe)) in enumerate(zip(
         values(params_cpu.physics), values(fspace.ref_fes),
     ))
-        nelem   = conns.nelems[b]
-        coffset = conns.offsets[b]
+        nelem   = FEC.num_elements(conns, b)
+        coffset = FEC.block_offset(conns, b)
         vb = bases[b]
         for e in 1:nelem
             conn = FEC.connectivity(ref_fe, conns.data, e, coffset)

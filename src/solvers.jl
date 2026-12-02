@@ -1,3 +1,9 @@
+# Carina: Copyright 2026 National Technology & Engineering Solutions of
+# Sandia, LLC (NTESS). Under the terms of Contract DE-NA0003525 with NTESS,
+# the U.S. Government retains certain rights in this software. This software
+# is released under the BSD license detailed in the file LICENSE.md in the
+# top-level Carina.jl directory.
+
 # Solver type definitions for Carina.
 #
 # This file contains ONLY type definitions — no methods.
@@ -154,6 +160,13 @@ mutable struct GPUAMGPreconditioner{V} <: Preconditioner
     # of the run's parameters but the properties; nothing until first used.
     compressible::Bool
     params_kp  ::Any
+    # The fine smoothing action of the V-cycle, y = K'v (K' the tangent at κ'
+    # under `operator: compressible`, else K); set by `_mf_precond_op` and read
+    # only by the breakdown report of the CG solve and the fine-level bound.
+    smooth_op  ::Any
+    # Work vectors of the power iteration for the fine-level bound (the
+    # eigenvector estimate first); nothing until first used.
+    lmax_vecs  ::Any
 end
 
 # --------------------------------------------------------------------------- #
@@ -222,7 +235,17 @@ mutable struct KrylovLinearSolver{KW, Vec} <: AbstractLinearSolver
     rtol_eff   ::Float64      # tolerance the next solve will actually use
     eta_prev   ::Float64      # η used by the previous solve (NaN = none yet)
     norm_R_last::Float64      # ‖R‖ at the previous update (NaN = first iteration)
+    # Absolute tolerance on the Euclidean norm of the linear residual
+    # ‖K ΔU − R‖, in the units of the Newton residual.  A solve stops when
+    # the relative test or this one is met; 0 disables it.
+    atol       ::Float64
 end
+
+# Without an absolute tolerance (the form the tests construct directly).
+KrylovLinearSolver(itmax, rtol, assembled, precond, workspace, scratch, forcing,
+                   rtol_eff, eta_prev, norm_R_last) =
+    KrylovLinearSolver(itmax, rtol, assembled, precond, workspace, scratch, forcing,
+                       rtol_eff, eta_prev, norm_R_last, 0.0)
 
 # LBFGSLinearSolver: ring-buffer and scratch vectors only.
 # R_eff and F_int_n removed — they are integrator state, not solver state.
