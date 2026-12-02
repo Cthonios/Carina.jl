@@ -48,7 +48,7 @@ Carina.evolve!(sim)
 ig, asm, p = sim.integrator, sim.integrator.asm, sim.params
 U = ig.U; n = length(U)
 fspace  = FEC.function_space(asm.dof)
-nelems  = sum(fspace.elem_conns.nelems[b] for b in 1:length(fspace.ref_fes))
+nelems  = sum(FEC.num_elements(fspace.elem_conns, b) for b in 1:length(fspace.ref_fes))
 backend = KA.get_backend(asm.stiffness_action_storage.data)
 
 v = similar(U)
