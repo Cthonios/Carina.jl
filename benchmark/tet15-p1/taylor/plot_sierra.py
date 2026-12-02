@@ -24,10 +24,10 @@ T_END = 80.0       # us; the CT10 run at h = 1.5 mm stops at 41.6 us and is left
 
 # element: (file pattern, levels with a complete run, color, marker)
 SERIES = [
-    ("TET10", "sierra-taylor-tet10-h{}-history.tsv", (1.5, 0.75, 0.38), "#E69F00", "s"),
+    ("TET10", "sierra-taylor-tet10-h{}-history.tsv", (1.5, 0.75, 0.38, 0.19), "#E69F00", "s"),
     ("CT10", "sierra-ct-h{}-history.tsv", (0.75, 0.38, 0.19), "#009E73", "^"),
-    ("TET15", "sierra-taylor-tet15-h{}-history.tsv", (1.5, 0.75, 0.38), "#CC79A7", "v"),
-    ("TET15-SR4", "sierra-taylor-tet15-sr4-h{}-history.tsv", (1.5, 0.75, 0.38), "#D55E00", "D"),
+    ("TET15", "sierra-taylor-tet15-h{}-history.tsv", (1.5, 0.75, 0.38, 0.19), "#CC79A7", "v"),
+    ("TET15-SR4", "sierra-taylor-tet15-sr4-h{}-history.tsv", (1.5, 0.75, 0.38, 0.19), "#D55E00", "D"),
     ("TET15-P1", "sierra-taylor-tet15-p1-h{}-history.tsv", (1.5, 0.75, 0.38, 0.19), "#0072B2", "o"),
 ]
 

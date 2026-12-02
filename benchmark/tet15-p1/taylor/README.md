@@ -191,6 +191,20 @@ CT10 converges from above, with an extrapolated limit
 of 7.2259 mm (order 1.53 in h); TET15-P1 in Carina is within 0.07% of that
 limit at h = 0.75, 0.38 and 0.19 mm.
 
+## Five-element Sierra/SM radius histories (paper fig:taylor, tab:taylor)
+
+`data/sierra-taylor-{tet10,tet15,tet15-sr4,tet15-p1}-h<h>-history.tsv` and
+`data/sierra-ct-h<h>-history.tsv` (time s, radius m, length m, extracted with
+`history.jl` from the Sierra/SM output of the five-element study of 2026-10-30
+to 2026-11-17) hold the radius and length of the impact face at the four levels
+h = 1.5, 0.75, 0.38 and 0.19 mm; `plot_sierra.py` draws the paper's fig:taylor
+from them (left: final radius against the number of elements; right: radius
+against time at h = 0.19 mm). The 0.19 mm histories of TET10 (2026-11-03),
+TET15 (2026-11-10) and TET15-SR4 (2026-11-11) were added on 2026-12-01: final
+radius 7.2494, 7.2203 and 7.2229 mm, length 21.438, 21.422 and 21.425 mm, in
+107 696, 574 948 and 818 584 steps. CT10 at 1.5 mm stops at 41.6 us and is
+left out.
+
 ## Pressure on the impact face at 12 μs, five elements (paper fig:taylorpressure)
 
 Sierra/SM runs of TET10, CT10, TET15, TET15-SR4 and TET15-P1 to 12 μs on

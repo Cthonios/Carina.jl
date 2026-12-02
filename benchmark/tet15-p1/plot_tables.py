@@ -446,10 +446,10 @@ def punch_jump_rows():
         if r[0]:
             key = r[0]
         if "mean / p99" in r[1]:
-            vals = [[num(v) for v in c.split("/")] if "tbd" not in c else [None, None] for c in r[2:5]]
+            vals = [[num(v) for v in c.split("/")] if "/" in c else [None, None] for c in r[2:5]]
             out.setdefault(key, {}).setdefault("norm", []).append(vals)
         else:
-            vals = [[num(v) for v in c.split(",")] if "tbd" not in c else [None, None] for c in r[2:5]]
+            vals = [[num(v) for v in c.split(",")] if "," in c else [None, None] for c in r[2:5]]
             out[key].setdefault("mpa", []).append(vals)
     return out
 
